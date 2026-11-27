@@ -20,7 +20,7 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="voice_studio.css?v=96" />
+    <link rel="stylesheet" href="voice_studio.css?v=97" />
   </head>
   <body class="auth-locked platform-mobile">
     <div id="authGate" class="auth-gate" aria-live="polite">
@@ -460,6 +460,17 @@
                 aria-label="語音助理開關"
               ></button>
             </div>
+            <div class="setting-switch">
+              <span class="setting-switch-text">
+                <strong>手錶</strong>
+                <small id="watchBleHint"
+                  >之後用這支手機連 T-Watch。請先在錶上打開藍牙，再按連接。</small
+                >
+              </span>
+              <button type="button" id="btnWatchConnect" class="tool-btn">
+                連接
+              </button>
+            </div>
             <div class="ai-backend-note" aria-label="AI 說明">
               <strong>小一大腦</strong>
               <small
@@ -534,7 +545,8 @@
     <script src="../desktop/wake_word.js?v=87"></script>
     <script src="../desktop/gemini_tagger.js?v=93"></script>
     <script type="module" src="../desktop/webllm_tagger.js?v=42"></script>
-    <script src="voice_studio.js?v=113"></script>
+    <script src="watch_ble.js?v=1"></script>
+    <script src="voice_studio.js?v=114"></script>
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {
