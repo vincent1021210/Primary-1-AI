@@ -38,6 +38,8 @@
     btnNavCancel: document.getElementById("btnNavCancel"),
     status: document.getElementById("status"),
     badge: document.getElementById("badge"),
+    aiThinking: document.getElementById("aiThinking"),
+    aiThinkingImg: document.getElementById("aiThinkingImg"),
     sidebar: document.getElementById("sidebar"),
     sidebarBackdrop: document.getElementById("sidebarBackdrop"),
     btnToggleSidebar: document.getElementById("btnToggleSidebar"),
@@ -205,6 +207,22 @@
     els.badge.textContent = label;
   }
 
+  function showAiThinking() {
+    if (!els.aiThinking) return;
+    if (els.aiThinkingImg) {
+      els.aiThinkingImg.src =
+        "../icons/ai-thinking.png?t=" + String(Date.now());
+    }
+    els.aiThinking.hidden = false;
+    els.aiThinking.setAttribute("aria-hidden", "false");
+  }
+
+  function hideAiThinking() {
+    if (!els.aiThinking) return;
+    els.aiThinking.hidden = true;
+    els.aiThinking.setAttribute("aria-hidden", "true");
+  }
+
   function setWakeUi(state, preview = "") {
     if (els.wakeStatus) {
       const map = {
@@ -302,6 +320,7 @@
       return;
     }
     setStatus("正在測試 Gemini 小一大腦…");
+    showAiThinking();
     try {
       const loc = await resolveLocationTextForGemini();
       const result = await window.GeminiTagger.assist(
@@ -322,6 +341,8 @@
       } else {
         setStatus(`Gemini 測試失敗：${msg}`);
       }
+    } finally {
+      hideAiThinking();
     }
   }
 
@@ -1994,8 +2015,14 @@
   /** Gemini 小一大腦：糾錯＋ACTION＋語音回覆；失敗時拋錯改走本機 */
   async function executeViaGemini(command) {
     setStatus("小一思考中（Gemini）…");
-    const locText = await resolveLocationTextForGemini();
-    const result = await window.GeminiTagger.assist(command, locText);
+    showAiThinking();
+    let result;
+    try {
+      const locText = await resolveLocationTextForGemini();
+      result = await window.GeminiTagger.assist(command, locText);
+    } finally {
+      hideAiThinking();
+    }
     const actions = result.actions || [];
     let speak = String(result.speak || "").trim();
     // 前端兜底：禁止「收到＋覆讀問題」

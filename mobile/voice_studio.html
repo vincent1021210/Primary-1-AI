@@ -20,7 +20,7 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="voice_studio.css?v=97" />
+    <link rel="stylesheet" href="voice_studio.css?v=98" />
   </head>
   <body class="auth-locked platform-mobile">
     <div id="authGate" class="auth-gate" aria-live="polite">
@@ -532,6 +532,18 @@
       </main>
     </div>
 
+    <div id="aiThinking" class="ai-thinking" hidden aria-hidden="true">
+      <div class="ai-thinking-card">
+        <img
+          id="aiThinkingImg"
+          class="ai-thinking-img"
+          src="../icons/ai-thinking.png"
+          alt=""
+        />
+        <p class="ai-thinking-label">小一思考中</p>
+      </div>
+    </div>
+
     <!-- 共用模組（帳號／Gemini／喚醒）在 desktop/；本頁僅手機殼層 -->
     <script src="../desktop/config.example.js?v=75"></script>
     <script src="../desktop/config.deploy.js?v=75"></script>
@@ -546,7 +558,7 @@
     <script src="../desktop/gemini_tagger.js?v=93"></script>
     <script type="module" src="../desktop/webllm_tagger.js?v=42"></script>
     <script src="watch_ble.js?v=1"></script>
-    <script src="voice_studio.js?v=114"></script>
+    <script src="voice_studio.js?v=115"></script>
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {

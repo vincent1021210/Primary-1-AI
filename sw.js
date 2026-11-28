@@ -1,5 +1,5 @@
 /* 小一 PWA Service Worker — 基本離線殼層快取 */
-const CACHE = "xiao-yi-v11-app-icon";
+const CACHE = "xiao-yi-v12-thinking";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -20,6 +20,7 @@ const PRECACHE = [
   "./desktop/config.deploy.js",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
+  "./icons/ai-thinking.png",
 ];
 
 self.addEventListener("install", (event) => {

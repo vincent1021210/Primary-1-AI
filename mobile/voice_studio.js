@@ -38,6 +38,8 @@
     btnNavCancel: document.getElementById("btnNavCancel"),
     status: document.getElementById("status"),
     badge: document.getElementById("badge"),
+    aiThinking: document.getElementById("aiThinking"),
+    aiThinkingImg: document.getElementById("aiThinkingImg"),
     sidebar: document.getElementById("sidebar"),
     sidebarBackdrop: document.getElementById("sidebarBackdrop"),
     btnToggleSidebar: document.getElementById("btnToggleSidebar"),
@@ -52,6 +54,8 @@
     toolsDrawer: document.getElementById("toolsDrawer"),
     settingsDrawer: document.getElementById("settingsDrawer"),
     voiceAssistantToggle: document.getElementById("voiceAssistantToggle"),
+    btnWatchConnect: document.getElementById("btnWatchConnect"),
+    watchBleHint: document.getElementById("watchBleHint"),
     promptForm: document.getElementById("promptForm"),
     promptInput: document.getElementById("promptInput"),
     btnSend: document.getElementById("btnSend"),
@@ -248,6 +252,22 @@
     els.badge.textContent = label;
   }
 
+  function showAiThinking() {
+    if (!els.aiThinking) return;
+    if (els.aiThinkingImg) {
+      els.aiThinkingImg.src =
+        "../icons/ai-thinking.png?t=" + String(Date.now());
+    }
+    els.aiThinking.hidden = false;
+    els.aiThinking.setAttribute("aria-hidden", "false");
+  }
+
+  function hideAiThinking() {
+    if (!els.aiThinking) return;
+    els.aiThinking.hidden = true;
+    els.aiThinking.setAttribute("aria-hidden", "true");
+  }
+
   function setWakeUi(state, preview = "") {
     if (els.wakeStatus) {
       const geminiVoice = Boolean(window.GeminiTagger?.apiKeyPresent?.());
@@ -352,6 +372,7 @@
       return;
     }
     setStatus("正在測試 Gemini 小一大腦…");
+    showAiThinking();
     try {
       const loc = await resolveLocationTextForGemini();
       const result = await window.GeminiTagger.assist(
@@ -372,6 +393,8 @@
       } else {
         setStatus(`Gemini 測試失敗：${msg}`);
       }
+    } finally {
+      hideAiThinking();
     }
   }
 
@@ -2401,11 +2424,17 @@
       const audioPayload = await blobToGeminiAudio(blob, mime);
       setStatus("後端詢問 Gemini 中…");
       setBadge("listening", "思考中");
-      const result = await window.GeminiTagger.assist(
-        "請仔細聆聽這段語音，自動忽略雜音、糾正錯字，依系統指令輸出 ACTION 與口語回覆。",
-        locText,
-        { audio: audioPayload, image: vision }
-      );
+      showAiThinking();
+      let result;
+      try {
+        result = await window.GeminiTagger.assist(
+          "請仔細聆聽這段語音，自動忽略雜音、糾正錯字，依系統指令輸出 ACTION 與口語回覆。",
+          locText,
+          { audio: audioPayload, image: vision }
+        );
+      } finally {
+        hideAiThinking();
+      }
       if (vision) clearPendingVisionImage();
       await applyGeminiAssistResult(result, result.speak || "語音指令", {
         hadVision: Boolean(vision),
@@ -2552,22 +2581,27 @@
           ? "小一思考中…"
           : "小一思考中（Gemini）…"
     );
-    const locText = await resolveLocationTextForGemini();
-    const vision = pendingVisionImage
-      ? { mimeType: pendingVisionImage.mimeType, data: pendingVisionImage.data }
-      : null;
-    // 打字：明示無需喚醒詞，直接答
-    const prompt = fromText
-      ? `【文字對話｜無需喚醒詞｜請直接回答】\n${command}`
-      : command;
-    const result = await window.GeminiTagger.assist(prompt, locText, {
-      image: vision,
-    });
-    if (vision) clearPendingVisionImage();
-    await applyGeminiAssistResult(result, command, {
-      hadVision: Boolean(vision),
-      fromText,
-    });
+    showAiThinking();
+    try {
+      const locText = await resolveLocationTextForGemini();
+      const vision = pendingVisionImage
+        ? { mimeType: pendingVisionImage.mimeType, data: pendingVisionImage.data }
+        : null;
+      // 打字：明示無需喚醒詞，直接答
+      const prompt = fromText
+        ? `【文字對話｜無需喚醒詞｜請直接回答】\n${command}`
+        : command;
+      const result = await window.GeminiTagger.assist(prompt, locText, {
+        image: vision,
+      });
+      if (vision) clearPendingVisionImage();
+      await applyGeminiAssistResult(result, command, {
+        hadVision: Boolean(vision),
+        fromText,
+      });
+    } finally {
+      hideAiThinking();
+    }
   }
 
   function selfIntroReply() {
@@ -3369,6 +3403,33 @@
     const el = els.voiceAssistantToggle;
     const nowOn = el?.getAttribute("aria-checked") === "true";
     setVoiceAssistantEnabled(!nowOn);
+  });
+
+  function paintWatchBle(state) {
+    const on = !!(state && state.connected);
+    if (els.btnWatchConnect) {
+      els.btnWatchConnect.textContent = on ? "中斷" : "連接";
+    }
+    if (els.watchBleHint) {
+      els.watchBleHint.textContent = on
+        ? `已連上 ${state.name || "手錶"}。語音串流之後再接。`
+        : window.XiaoYiWatch && !window.XiaoYiWatch.supported()
+          ? "此環境還沒有網頁藍牙。之後用 Android 安裝小一再連。"
+          : "之後用這支手機連 T-Watch。請先在錶上打開藍牙，再按連接。";
+    }
+  }
+  if (window.XiaoYiWatch) {
+    window.XiaoYiWatch.onChange(paintWatchBle);
+    paintWatchBle({ connected: window.XiaoYiWatch.isConnected() });
+  }
+  els.btnWatchConnect?.addEventListener("click", async () => {
+    if (!window.XiaoYiWatch) return;
+    try {
+      if (window.XiaoYiWatch.isConnected()) await window.XiaoYiWatch.disconnect();
+      else await window.XiaoYiWatch.connect();
+    } catch (err) {
+      setStatus(err && err.message ? err.message : "手錶連線取消");
+    }
   });
 
   els.btnSpeak.addEventListener("click", speak);
