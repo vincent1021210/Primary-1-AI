@@ -41,8 +41,10 @@
    - 標籤：[ACTION_WEATHER:地名或GPS]
 5. YouTube（播放、我想聽、看評測／網紅影片）：
    - 標籤：[ACTION_YOUTUBE:修正後的極準播放關鍵字]
-6. 自我介紹：不要 ACTION，口語介紹小一功能。
-7. 看圖（有附圖片時）：結合影像＋語音／文字。
+6. 聯絡簿／今日作業／放學公佈欄：
+   - 標籤：[ACTION_CONTACTBOOK:今日]
+7. 自我介紹：不要 ACTION，口語介紹小一功能。
+8. 看圖（有附圖片時）：結合影像＋語音／文字。
    - 一般看圖問答：不要 ACTION，直接口語回答。
    - 依圖導航： [ACTION_NAV:辨識出的精準地點]
    - 依圖找評測／影片： [ACTION_YOUTUBE:型號或關鍵字＋評測]
@@ -179,7 +181,7 @@
     const text = String(raw || "").trim();
     const actions = [];
     const re =
-      /\[ACTION_(SEARCH|NAV|MATH|WEATHER|YOUTUBE)\s*:\s*([^\]]+)\]/gi;
+      /\[ACTION_(SEARCH|NAV|MATH|WEATHER|YOUTUBE|CONTACTBOOK)\s*:\s*([^\]]+)\]/gi;
     let m;
     while ((m = re.exec(text))) {
       actions.push({
@@ -189,7 +191,7 @@
     }
     let speak = text
       .replace(
-        /\[ACTION_(SEARCH|NAV|MATH|WEATHER|YOUTUBE)\s*:[^\]]+\]/gi,
+        /\[ACTION_(SEARCH|NAV|MATH|WEATHER|YOUTUBE|CONTACTBOOK)\s*:[^\]]+\]/gi,
         " "
       )
       .replace(/<short\s*pause>/gi, "，")

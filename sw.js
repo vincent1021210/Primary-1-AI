@@ -1,5 +1,5 @@
 /* 小一 PWA Service Worker — 基本離線殼層快取 */
-const CACHE = "xiao-yi-v12-thinking";
+const CACHE = "xiao-yi-v13-contact-book";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -16,6 +16,7 @@ const PRECACHE = [
   "./desktop/auto_tag.js",
   "./desktop/wake_word.js",
   "./desktop/gemini_tagger.js",
+  "./desktop/contact_book.js",
   "./desktop/config.example.js",
   "./desktop/config.deploy.js",
   "./icons/icon-192.png",

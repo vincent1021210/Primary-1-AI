@@ -47,6 +47,7 @@
     btnNewChat: document.getElementById("btnNewChat"),
     btnFocusPrompt: document.getElementById("btnFocusPrompt"),
     btnToggleTools: document.getElementById("btnToggleTools"),
+    btnContactBook: document.getElementById("btnContactBook"),
     btnOpenSettings: document.getElementById("btnOpenSettings"),
     btnOpenSettingsMobile: document.getElementById("btnOpenSettingsMobile"),
     btnCloseTools: document.getElementById("btnCloseTools"),
@@ -1474,6 +1475,34 @@
     return win;
   }
 
+  async function runContactBook(options = {}) {
+    const speak = options.speak !== false;
+    const book = window.XiaoYiContactBook;
+    if (!book?.getDailySummary) {
+      if (speak) speakText("聯絡簿模組尚未載入");
+      setStatus("聯絡簿未載入");
+      return;
+    }
+    try {
+      setStatus("正在讀取今日聯絡簿…");
+      const summary = await book.getDailySummary();
+      const spoken = book.formatSpeak(summary);
+      const page = book.pageUrl?.() || "";
+      if (page) openUrlInNewTab(page);
+      showSearchPanel("今日聯絡簿", {
+        text: book.formatPanelText(summary),
+        url: "",
+      });
+      hideSearchFrame();
+      if (speak) speakText(spoken);
+      setStatus("已讀取聯絡簿");
+    } catch (err) {
+      const msg = err?.message || String(err);
+      if (speak) speakText("聯絡簿讀取失敗，請稍後再試");
+      setStatus(`聯絡簿失敗：${msg}`);
+    }
+  }
+
   function openGoogleSearch(keyword, options = {}) {
     const q = String(keyword || "").trim();
     const speak = options.speak !== false;
@@ -2103,6 +2132,9 @@
       } else if (action.type === "YOUTUBE") {
         handled = true;
         openYoutubeLuckyPlay(value, { speak: false });
+      } else if (action.type === "CONTACTBOOK") {
+        handled = true;
+        await runContactBook({ speak: true });
       }
     }
 
@@ -2113,7 +2145,8 @@
           a.type === "NAV" ||
           a.type === "WEATHER" ||
           (a.type === "SEARCH" &&
-            (/附近|周邊|在地/.test(command) || /附近|周邊/.test(a.value || "")))
+            (/附近|周邊|在地/.test(command) || /附近|周邊/.test(a.value || ""))) ||
+          a.type === "CONTACTBOOK"
       );
       if (!skipSpeak) speakText(speak);
     } else if (!handled) {
@@ -2176,6 +2209,11 @@
 
     if (intent.type === "nearby_search") {
       await runNearbySearch(intent.detail);
+      return;
+    }
+
+    if (intent.type === "contact_book") {
+      await runContactBook();
       return;
     }
 
@@ -2909,6 +2947,9 @@
   const openDrawer = (el) => el?.classList.remove("hidden");
   const closeDrawer = (el) => el?.classList.add("hidden");
   els.btnToggleTools?.addEventListener("click", () => openDrawer(els.toolsDrawer));
+  els.btnContactBook?.addEventListener("click", () => {
+    runContactBook();
+  });
   els.btnCloseTools?.addEventListener("click", () => closeDrawer(els.toolsDrawer));
   els.btnOpenSettings?.addEventListener("click", () =>
     openDrawer(els.settingsDrawer)

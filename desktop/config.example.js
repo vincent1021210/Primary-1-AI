@@ -16,6 +16,9 @@ window.APP_CONFIG = {
    * 部署步驟見 desktop/apps_script/README.md
    */
   appsScriptAuthUrl: "",
+  /** 既有家庭聯絡簿前端與 JSON API（可留空） */
+  contactBookUrl: "",
+  contactBookApiUrl: "",
   /** 有設定 appsScriptAuthUrl 時，是否強制登入才可用助理（預設 true） */
   requireLogin: true,
   /** true 才會記住登入、重新整理自動進去；預設請保持 false */

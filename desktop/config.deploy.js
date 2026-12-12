@@ -13,6 +13,10 @@ window.APP_CONFIG = Object.assign(window.APP_CONFIG || {}, {
     "354935544437-2hkjcl5fnsioc3i37i3s98eebe0ggdo5.apps.googleusercontent.com",
   appsScriptAuthUrl:
     "https://script.google.com/macros/s/AKfycbyWft_wINCMGxdTzMMmIcAzSKZKDkssiyt7auex1Zz22EqB34DxLfKpLeS4Pv-wdPEk/exec",
+  /** 既有家庭聯絡簿（不重寫；只讀 JSON API） */
+  contactBookUrl: "https://vincent1021210.github.io/School-APP/",
+  contactBookApiUrl:
+    "https://script.google.com/macros/s/AKfycbzDgh4ktlDeGvf8RudOBtroV2QxvP8f0HoLn2xLN9nweESntGMSYfM836LEADbop60KJg/exec",
   requireLogin: true,
   autoRestoreLogin: false,
 });

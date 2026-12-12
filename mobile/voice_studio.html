@@ -187,6 +187,10 @@
           <span class="nav-ico">▣</span>
           工具庫
         </button>
+        <button type="button" id="btnContactBook" class="nav-item">
+          <span class="nav-ico">☰</span>
+          聯絡簿
+        </button>
 
         <div class="sidebar-section">
           <div class="section-label-row">
@@ -546,7 +550,7 @@
 
     <!-- 共用模組（帳號／Gemini／喚醒）在 desktop/；本頁僅手機殼層 -->
     <script src="../desktop/config.example.js?v=75"></script>
-    <script src="../desktop/config.deploy.js?v=75"></script>
+    <script src="../desktop/config.deploy.js?v=76"></script>
     <script src="../desktop/config.local.js?v=75" onerror="/* optional; APK 不打包此檔 */"></script>
     <script>
       window.XIAO_YI_PLATFORM = "mobile";
@@ -554,11 +558,12 @@
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <script src="../desktop/auth.js?v=94"></script>
     <script src="../desktop/auto_tag.js?v=42"></script>
-    <script src="../desktop/wake_word.js?v=87"></script>
-    <script src="../desktop/gemini_tagger.js?v=93"></script>
+    <script src="../desktop/wake_word.js?v=88"></script>
+    <script src="../desktop/contact_book.js?v=1"></script>
+    <script src="../desktop/gemini_tagger.js?v=94"></script>
     <script type="module" src="../desktop/webllm_tagger.js?v=42"></script>
     <script src="watch_ble.js?v=1"></script>
-    <script src="voice_studio.js?v=115"></script>
+    <script src="voice_studio.js?v=116"></script>
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {

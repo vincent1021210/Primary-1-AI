@@ -351,6 +351,9 @@
         travelMode: extractTravelMode(c),
       };
     }
+    if (/聯絡簿|連絡簿|家庭聯絡|今日事項|放學公布|放學公佈/.test(c)) {
+      return { type: "contact_book", label: "聯絡簿", detail: c };
+    }
     // 「附近／在地」→ GPS + Google 地圖搜尋
     if (isNearbyIntent(c)) {
       return {
