@@ -20,7 +20,7 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="voice_studio.css?v=98" />
+    <link rel="stylesheet" href="voice_studio.css?v=100" />
   </head>
   <body class="auth-locked platform-mobile">
     <div id="authGate" class="auth-gate" aria-live="polite">
@@ -190,6 +190,14 @@
         <button type="button" id="btnContactBook" class="nav-item">
           <span class="nav-ico">☰</span>
           聯絡簿
+        </button>
+        <button type="button" id="btnClipPulse" class="nav-item">
+          <span class="nav-ico">▶</span>
+          剪輯APP
+        </button>
+        <button type="button" id="btnStudyPlan" class="nav-item">
+          <span class="nav-ico">📅</span>
+          學習計畫
         </button>
 
         <div class="sidebar-section">
@@ -453,7 +461,7 @@
             <div class="setting-switch">
               <span class="setting-switch-text">
                 <strong>語音助理</strong>
-                <small>開啟後可喚醒／錄音，由伺服器呼叫 Gemini 回覆；關閉後停止麥克風與後台聆聽</small>
+                <small>後台聆聽「小一小一」（常駐通知）。關閉後仍可用畫面麥克風說話／聽寫，兩者權限分開。</small>
               </span>
               <button
                 type="button"
@@ -536,34 +544,24 @@
       </main>
     </div>
 
-    <div id="aiThinking" class="ai-thinking" hidden aria-hidden="true">
-      <div class="ai-thinking-card">
-        <img
-          id="aiThinkingImg"
-          class="ai-thinking-img"
-          src="../icons/ai-thinking.png"
-          alt=""
-        />
-        <p class="ai-thinking-label">小一思考中</p>
-      </div>
-    </div>
-
     <!-- 共用模組（帳號／Gemini／喚醒）在 desktop/；本頁僅手機殼層 -->
     <script src="../desktop/config.example.js?v=75"></script>
-    <script src="../desktop/config.deploy.js?v=76"></script>
+    <script src="../desktop/config.deploy.js?v=78"></script>
     <script src="../desktop/config.local.js?v=75" onerror="/* optional; APK 不打包此檔 */"></script>
     <script>
       window.XIAO_YI_PLATFORM = "mobile";
     </script>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
-    <script src="../desktop/auth.js?v=94"></script>
+    <script src="../desktop/auth.js?v=95"></script>
     <script src="../desktop/auto_tag.js?v=42"></script>
-    <script src="../desktop/wake_word.js?v=88"></script>
+    <script src="../desktop/wake_word.js?v=100"></script>
     <script src="../desktop/contact_book.js?v=1"></script>
-    <script src="../desktop/gemini_tagger.js?v=94"></script>
+    <script src="../desktop/clip_pulse.js?v=1"></script>
+    <script src="../desktop/study_plan.js?v=1"></script>
+    <script src="../desktop/gemini_tagger.js?v=100"></script>
     <script type="module" src="../desktop/webllm_tagger.js?v=42"></script>
     <script src="watch_ble.js?v=1"></script>
-    <script src="voice_studio.js?v=116"></script>
+    <script src="voice_studio.js?v=122"></script>
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {

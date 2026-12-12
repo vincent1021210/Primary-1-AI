@@ -301,6 +301,78 @@
     );
   }
 
+  /** 口語問句：是甚麼／什麼／啥、寫什麼、有沒有… */
+  const ASK_WHAT =
+    /是甚麼|是什麼|是啥|是麼|寫什麼|寫甚麼|寫啥|有什麼|有甚麼|有啥|有沒有|內容|裡面/;
+
+  /**
+   * 今日聯絡簿：核心詞 +「今天聯絡簿是甚麼」族 + 語音誤聽
+   * 單獨「作業／功課」不觸發，避免「數學作業怎麼算」搶意圖。
+   */
+  function isContactBookIntent(command) {
+    const c = stripWakePrefix(command);
+    if (!c) return false;
+    const book =
+      /聯[絡落]簿|連[絡落]簿|聯[絡落]本|連[絡落]本|聯[絡落]薄|連[絡落]薄|家庭聯絡|班上聯絡/;
+    if (book.test(c)) return true;
+    if (/放學公[布佈]|公[布佈]欄|今日事項/.test(c)) return true;
+    if (/今日作業|今天作業|回家功課|今天功課|今日功課/.test(c)) return true;
+    if (
+      /老師.{0,6}交代|學校.{0,6}交代|班上.{0,6}交代/.test(c) &&
+      /今天|今日|現在|放學/.test(c)
+    ) {
+      return true;
+    }
+    // 「今天／今日＋簿＋是甚麼」即使聽成「連落薄是啥」
+    if (/今天|今日|現在/.test(c) && book.test(c) && ASK_WHAT.test(c)) {
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * 學習計畫（全能學習助手）。避免跟聯絡簿「今日作業／功課」搶意圖。
+   * 對齊「今天聯絡簿是甚麼」：今天學習計畫是甚麼／什麼／啥。
+   */
+  function isStudyPlanIntent(command) {
+    const c = stripWakePrefix(command);
+    if (!c) return false;
+    if (/聯[絡落]簿|連[絡落]簿|剪輯|clippulse|聯絡本|連絡本/i.test(c)) {
+      return false;
+    }
+    const plan =
+      /學習計[畫劃]|讀書計[畫劃]|讀冊計[畫劃]|課業計[畫劃]|複習計[畫劃]/;
+    if (plan.test(c)) return true;
+    if (/全能學習|學習助手|學習app|學習應用/i.test(c)) return true;
+    if (/打開學習|開啟學習|啟動學習/.test(c)) return true;
+    if (/今天|今日|現在/.test(c) && plan.test(c) && ASK_WHAT.test(c)) {
+      return true;
+    }
+    if (
+      /今天|今日|現在/.test(c) &&
+      /學習|讀書|讀冊/.test(c) &&
+      (ASK_WHAT.test(c) || /頁數|要讀|讀哪|讀幾頁|行程|課表/.test(c))
+    ) {
+      return true;
+    }
+    if (/今日課表|今天課表|今天要讀幾頁|今日該讀/.test(c)) return true;
+    return false;
+  }
+
+  /** 剪輯 APP／ClipPulse：打開剪輯、剪影片、上字幕 */
+  function isClipPulseIntent(command) {
+    const c = stripWakePrefix(command);
+    if (!c) return false;
+    if (/clippulse|clip.?pulse/i.test(c)) return true;
+    if (/剪輯app|剪輯應用|剪輯軟體|剪片app/i.test(c)) return true;
+    if (/打開剪輯|開啟剪輯|啟動剪輯|連.*剪輯/.test(c)) return true;
+    if (/剪輯/.test(c) && /專案|影片|字幕|打開|開啟|啟動|幫我/.test(c)) {
+      return true;
+    }
+    if (/一鍵.*(字幕|剪輯)|自動上字幕|幫我剪片|幫我剪輯/.test(c)) return true;
+    return false;
+  }
+
   /** 「請介紹自己」「你是誰」「你會什麼」→ 自我介紹 */
   function isSelfIntroIntent(command) {
     const c = stripWakePrefix(command);
@@ -351,8 +423,14 @@
         travelMode: extractTravelMode(c),
       };
     }
-    if (/聯絡簿|連絡簿|家庭聯絡|今日事項|放學公布|放學公佈/.test(c)) {
+    if (isContactBookIntent(c)) {
       return { type: "contact_book", label: "聯絡簿", detail: c };
+    }
+    if (isClipPulseIntent(c)) {
+      return { type: "clip_pulse", label: "剪輯APP", detail: c };
+    }
+    if (isStudyPlanIntent(c)) {
+      return { type: "study_plan", label: "學習計畫", detail: c };
     }
     // 「附近／在地」→ GPS + Google 地圖搜尋
     if (isNearbyIntent(c)) {
@@ -401,6 +479,19 @@
     return { type: "custom", label: "自訂指令", detail: c };
   }
 
+  /** 詞庫命中且本機可直接回答（不必再送 Gemini 閒聊） */
+  function isLexiconDirectIntent(commandOrIntent) {
+    const type =
+      commandOrIntent && typeof commandOrIntent === "object"
+        ? commandOrIntent.type
+        : classifyCommand(commandOrIntent).type;
+    return (
+      type &&
+      type !== "custom" &&
+      type !== "message"
+    );
+  }
+
   global.WakeWord = {
     WAKE_WORDS,
     AWAKE_TIMEOUT_MS,
@@ -429,6 +520,10 @@
     isMathIntent,
     stripWakePrefix,
     isGreetingIntent,
+    isContactBookIntent,
+    isClipPulseIntent,
+    isStudyPlanIntent,
+    isLexiconDirectIntent,
     classifyCommand,
   };
 })(typeof self !== "undefined" ? self : window);

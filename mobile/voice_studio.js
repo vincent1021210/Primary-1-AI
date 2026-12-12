@@ -48,6 +48,8 @@
     btnFocusPrompt: document.getElementById("btnFocusPrompt"),
     btnToggleTools: document.getElementById("btnToggleTools"),
     btnContactBook: document.getElementById("btnContactBook"),
+    btnClipPulse: document.getElementById("btnClipPulse"),
+    btnStudyPlan: document.getElementById("btnStudyPlan"),
     btnOpenSettings: document.getElementById("btnOpenSettings"),
     btnOpenSettingsMobile: document.getElementById("btnOpenSettingsMobile"),
     btnCloseTools: document.getElementById("btnCloseTools"),
@@ -109,7 +111,8 @@
   let authCodeCooldownTimer = null;
 
   const RECENT_KEY = "xiao_yi_recent_chats";
-  const VOICE_ASSISTANT_KEY = "xiaoYiVoiceAssistantEnabled";
+  /** 後台語音助理（與畫面內麥克風／聽寫分開） */
+  const VOICE_ASSISTANT_KEY = "xiaoYiBackgroundAssistant";
 
   const SpeechRecognition =
     window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -169,6 +172,10 @@
     els.status.textContent = msg || "";
   }
 
+  function isNativeAndroidShell() {
+    return Boolean(window.XiaoYiAndroid?.setVoiceGuardEnabled);
+  }
+
   function readVoiceAssistantPref() {
     try {
       const v = localStorage.getItem(VOICE_ASSISTANT_KEY);
@@ -180,7 +187,13 @@
       if (v2 === "0" || v2 === "false") return false;
       if (v2 === "1" || v2 === "true") return true;
     } catch (_) {}
-    return true;
+    try {
+      if (window.XiaoYiAndroid?.isVoiceGuardEnabled) {
+        return Boolean(window.XiaoYiAndroid.isVoiceGuardEnabled());
+      }
+    } catch (_) {}
+    // App：預設不開後台助理；網頁：預設開喚醒聽寫
+    return !isNativeAndroidShell();
   }
 
   function isVoiceAssistantEnabled() {
@@ -224,28 +237,19 @@
     syncVoiceAssistantToggles(enabled);
     notifyNativeVoiceGuard(enabled);
     if (!enabled) {
-      if (wantListen || listening || recognition || geminiRecording) stopListen();
-      setWakeUi("idle");
-      setStatus("語音助理已關閉（請到設定開啟）");
+      setStatus("語音助理已關閉（後台不再聆聽）。畫面麥克風仍可說話");
     } else {
-      setStatus(
-        window.GeminiTagger?.apiKeyPresent?.()
-          ? "語音助理已開啟：點麥克風錄音，說完再點一次送出"
-          : "語音助理已開啟，請點麥克風啟動「小一小一」"
-      );
+      setStatus("語音助理已開啟：後台聆聽「小一小一」。點麥克風仍是一般語音功能");
     }
-    if (els.btnWake) els.btnWake.disabled = !enabled;
-    if (els.btnListen) els.btnListen.disabled = !enabled;
     document.body.classList.toggle("voice-assistant-off", !enabled);
   }
 
   function applyVoiceAssistantUi() {
     const on = isVoiceAssistantEnabled();
     syncVoiceAssistantToggles(on);
-    if (els.btnWake) els.btnWake.disabled = !on;
-    if (els.btnListen) els.btnListen.disabled = !on;
     document.body.classList.toggle("voice-assistant-off", !on);
-    notifyNativeVoiceGuard(on);
+    if (els.btnWake) els.btnWake.disabled = false;
+    if (els.btnListen) els.btnListen.disabled = false;
   }
 
   function setBadge(mode, label) {
@@ -254,13 +258,7 @@
   }
 
   function showAiThinking() {
-    if (!els.aiThinking) return;
-    if (els.aiThinkingImg) {
-      els.aiThinkingImg.src =
-        "../icons/ai-thinking.png?t=" + String(Date.now());
-    }
-    els.aiThinking.hidden = false;
-    els.aiThinking.setAttribute("aria-hidden", "false");
+    /* 不再顯示「小一思考中」全畫面圖 */
   }
 
   function hideAiThinking() {
@@ -1626,6 +1624,62 @@
     }
   }
 
+  async function runClipPulse(options = {}) {
+    const speak = options.speak !== false;
+    const clip = window.XiaoYiClipPulse;
+    if (!clip?.getSnapshot) {
+      if (speak) speakText("剪輯模組尚未載入");
+      setStatus("剪輯 APP 未載入");
+      return;
+    }
+    try {
+      setStatus("正在連接剪輯 APP…");
+      const snapshot = await clip.getSnapshot();
+      const spoken = clip.formatSpeak(snapshot);
+      const page = clip.pageUrl?.() || "";
+      if (page) openUrlInNewTab(page);
+      showSearchPanel("剪輯 APP", {
+        text: clip.formatPanelText(snapshot),
+        url: "",
+      });
+      hideSearchFrame();
+      if (speak) speakText(spoken);
+      setStatus("已連接剪輯 APP");
+    } catch (err) {
+      const msg = err?.message || String(err);
+      if (speak) speakText(msg);
+      setStatus(`剪輯 APP：${msg}`);
+    }
+  }
+
+  async function runStudyPlan(options = {}) {
+    const speak = options.speak !== false;
+    const plan = window.XiaoYiStudyPlan;
+    if (!plan?.getTodaySummary) {
+      if (speak) speakText("學習計畫模組尚未載入");
+      setStatus("學習計畫未載入");
+      return;
+    }
+    try {
+      setStatus("正在讀取今日學習計畫…");
+      const summary = await plan.getTodaySummary();
+      const spoken = plan.formatSpeak(summary);
+      const page = plan.pageUrl?.() || "";
+      if (page) openUrlInNewTab(page);
+      showSearchPanel("今日學習計畫", {
+        text: plan.formatPanelText(summary),
+        url: "",
+      });
+      hideSearchFrame();
+      if (speak) speakText(spoken);
+      setStatus("已讀取學習計畫");
+    } catch (err) {
+      const msg = err?.message || String(err);
+      if (speak) speakText(msg);
+      setStatus(`學習計畫：${msg}`);
+    }
+  }
+
   function openGoogleSearch(keyword, options = {}) {
     const q = String(keyword || "").trim();
     const speak = options.speak !== false;
@@ -2451,25 +2505,57 @@
         ? { mimeType: pendingVisionImage.mimeType, data: pendingVisionImage.data }
         : null;
       const audioPayload = await blobToGeminiAudio(blob, mime);
+
+      // 1. Gemini 翻譯成文字
+      setStatus("Gemini 翻譯成文字…");
+      setBadge("listening", "轉寫中");
+      let transcript = "";
+      try {
+        transcript = await window.GeminiTagger.transcribe(audioPayload);
+      } catch (err) {
+        setStatus(`轉寫失敗，改送完整音訊：${err?.message || err}`);
+      }
+      if (transcript && WakeWord.stripWakePrefix) {
+        const core = WakeWord.stripWakePrefix(transcript);
+        if (core) transcript = core;
+      }
+
+      // 2. 詞庫擴充：命中則直接回答，不進思考包裝
+      if (transcript && !vision) {
+        const intent = WakeWord.classifyCommand(transcript);
+        if (WakeWord.isLexiconDirectIntent?.(intent) || intent.type === "contact_book") {
+          await executeCommand(transcript, { force: true });
+          setWakeUi("done", transcript);
+          return;
+        }
+      }
+
+      // 3. 未命中：思考包裝 + 附上音訊後送出
       setStatus("後端詢問 Gemini 中…");
       setBadge("listening", "思考中");
       showAiThinking();
       let result;
       try {
-        result = await window.GeminiTagger.assist(
-          "請仔細聆聽這段語音，自動忽略雜音、糾正錯字，依系統指令輸出 ACTION 與口語回覆。",
-          locText,
-          { audio: audioPayload, image: vision }
-        );
+        const prompt = transcript
+          ? `【語音轉寫｜請依音訊核對後回答】\n${transcript}`
+          : "請仔細聆聽這段語音，自動忽略雜音、糾正錯字，依系統指令輸出 ACTION 與口語回覆。";
+        result = await window.GeminiTagger.assist(prompt, locText, {
+          audio: audioPayload,
+          image: vision,
+        });
       } finally {
         hideAiThinking();
       }
       if (vision) clearPendingVisionImage();
-      await applyGeminiAssistResult(result, result.speak || "語音指令", {
-        hadVision: Boolean(vision),
-        fromAudio: true,
-      });
-      setWakeUi("done", result.speak || "");
+      await applyGeminiAssistResult(
+        result,
+        transcript || result.speak || "語音指令",
+        {
+          hadVision: Boolean(vision),
+          fromAudio: true,
+        }
+      );
+      setWakeUi("done", result.speak || transcript || "");
     } catch (err) {
       setStatus(`語音理解失敗：${err?.message || err}`);
       setBadge("", "就緒");
@@ -2519,7 +2605,11 @@
       )
     );
     if (meta.fromAudio) {
-      appendChatBubble("user", "🎙 （語音訊息）");
+      const heard = String(commandLabel || "").trim();
+      appendChatBubble(
+        "user",
+        heard && heard !== "語音指令" ? `🎙 ${heard}` : "🎙 （語音訊息）"
+      );
     }
 
     let handled = false;
@@ -2574,6 +2664,12 @@
       } else if (action.type === "CONTACTBOOK") {
         handled = true;
         await runContactBook({ speak: true });
+      } else if (action.type === "CLIPPULSE") {
+        handled = true;
+        await runClipPulse({ speak: true });
+      } else if (action.type === "STUDYPLAN") {
+        handled = true;
+        await runStudyPlan({ speak: true });
       }
     }
 
@@ -2584,10 +2680,14 @@
           a.type === "WEATHER" ||
           (a.type === "SEARCH" &&
             (/附近|周邊|在地/.test(command) || /附近|周邊/.test(a.value || ""))) ||
-          a.type === "CONTACTBOOK"
+          a.type === "CONTACTBOOK" ||
+          a.type === "CLIPPULSE" ||
+          a.type === "STUDYPLAN"
       );
-      if (!skipSpeak) {
-        speakText(speak); // 朗讀結束會 releaseAudioFocus
+      // 有走語音（含錄音／喚醒聽寫）就念出；純打字不念
+      const shouldSpeak = !meta.fromText;
+      if (!skipSpeak && shouldSpeak) {
+        speakText(speak);
       } else {
         speakText(speak, null, { silent: true });
         setTimeout(() => notifyNativeAudioFocus(false), 1200);
@@ -2624,13 +2724,16 @@
       const prompt = fromText
         ? `【文字對話｜無需喚醒詞｜請直接回答】\n${command}`
         : command;
+      const audio = meta.audio || null;
       const result = await window.GeminiTagger.assist(prompt, locText, {
         image: vision,
+        audio,
       });
       if (vision) clearPendingVisionImage();
       await applyGeminiAssistResult(result, command, {
         hadVision: Boolean(vision),
         fromText,
+        fromAudio: Boolean(audio?.data) || (!fromText && Boolean(meta.fromAudio)),
       });
     } finally {
       hideAiThinking();
@@ -2692,6 +2795,16 @@
 
     if (intent.type === "contact_book") {
       await runContactBook();
+      return;
+    }
+
+    if (intent.type === "clip_pulse") {
+      await runClipPulse();
+      return;
+    }
+
+    if (intent.type === "study_plan") {
+      await runStudyPlan();
       return;
     }
 
@@ -2808,6 +2921,18 @@
           await executeCommandLocal(command);
           return;
         }
+        if (intent.type === "contact_book") {
+          await executeCommandLocal(command);
+          return;
+        }
+        if (intent.type === "clip_pulse") {
+          await executeCommandLocal(command);
+          return;
+        }
+        if (intent.type === "study_plan") {
+          await executeCommandLocal(command);
+          return;
+        }
         if (intent.type === "speak") {
           appendChatBubble("assistant", "文字模式中可直接輸入問題，我會用文字回覆。");
           setStatus("文字模式不朗讀");
@@ -2829,21 +2954,20 @@
         return;
       }
 
-      // 語音：自我介紹／招呼／清空／朗讀本機秒回
-      if (
-        intent.type === "self_intro" ||
-        intent.type === "greeting" ||
-        intent.type === "clear" ||
-        intent.type === "speak"
-      ) {
+      // 語音：詞庫命中 → 直接回答；未命中才思考包裝（無錄音則不附音訊，仍朗讀）
+      if (WakeWord.isLexiconDirectIntent?.(intent) || intent.type === "contact_book") {
         await executeCommandLocal(command);
         return;
       }
 
-      // 其餘語音指令：強制走 Gemini
+      // 其餘語音：思考包裝送 Gemini（有音訊則附上）
       if (window.GeminiTagger?.apiKeyPresent?.()) {
         try {
-          await executeViaGemini(command);
+          await executeViaGemini(command, {
+            fromText: false,
+            fromAudio: Boolean(options.audio?.data),
+            audio: options.audio || null,
+          });
           return;
         } catch (err) {
           const msg = String(err?.message || err);
@@ -3228,11 +3352,6 @@
       setStatus("請先登入以啟用語音助理");
       return;
     }
-    if (!isVoiceAssistantEnabled()) {
-      setStatus("語音助理已關閉，請到設定開啟");
-      applyVoiceAssistantUi();
-      return;
-    }
     if (!SpeechRecognition) {
       setStatus("此瀏覽器不支援 SpeechRecognition，請用 Chrome 或 Edge");
       return;
@@ -3398,11 +3517,7 @@
   });
 
   els.btnWake.addEventListener("click", () => {
-    if (!isVoiceAssistantEnabled()) {
-      setStatus("語音助理已關閉，請到設定開啟");
-      return;
-    }
-    // 手機下載版：麥克風 = 錄音 → 送 Gemini 理解 → 口語回覆／執行動作
+    // 畫面麥克風＝語音功能，不依賴「語音助理」後台權限
     if (window.GeminiTagger?.apiKeyPresent?.()) {
       if (geminiRecording) {
         stopGeminiVoiceRecord();
@@ -3421,16 +3536,12 @@
   // 回到前景時：若仍在喚醒監聽，重新申請螢幕常亮（系統可能已釋放）
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
-    if (wantListen && listenMode === "wake" && isVoiceAssistantEnabled()) {
+    if (wantListen && listenMode === "wake") {
       requestScreenWakeLock();
     }
   });
 
   els.btnListen.addEventListener("click", () => {
-    if (!isVoiceAssistantEnabled()) {
-      setStatus("語音助理已關閉，請到設定開啟");
-      return;
-    }
     if (wantListen && listenMode === "dictation") stopListen();
     else startListen("dictation");
   });
@@ -3580,6 +3691,12 @@
   els.btnToggleTools?.addEventListener("click", () => openDrawer(els.toolsDrawer));
   els.btnContactBook?.addEventListener("click", () => {
     runContactBook();
+  });
+  els.btnClipPulse?.addEventListener("click", () => {
+    runClipPulse();
+  });
+  els.btnStudyPlan?.addEventListener("click", () => {
+    runStudyPlan();
   });
   els.btnCloseTools?.addEventListener("click", () => closeDrawer(els.toolsDrawer));
   els.btnOpenSettings?.addEventListener("click", () =>
@@ -4024,6 +4141,20 @@
       });
     });
   }
+
+  window.__onNativeVoiceGuard = function (on) {
+    const enabled = Boolean(on);
+    try {
+      localStorage.setItem(VOICE_ASSISTANT_KEY, enabled ? "1" : "0");
+    } catch (_) {}
+    syncVoiceAssistantToggles(enabled);
+    document.body.classList.toggle("voice-assistant-off", !enabled);
+    setStatus(
+      enabled
+        ? "語音助理已開啟（後台聆聽）"
+        : "語音助理未開啟。點麥克風仍可使用畫面語音功能"
+    );
+  };
 
   initChromeUi();
   bindVisionImageUi();

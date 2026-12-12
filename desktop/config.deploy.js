@@ -17,6 +17,10 @@ window.APP_CONFIG = Object.assign(window.APP_CONFIG || {}, {
   contactBookUrl: "https://vincent1021210.github.io/School-APP/",
   contactBookApiUrl:
     "https://script.google.com/macros/s/AKfycbzDgh4ktlDeGvf8RudOBtroV2QxvP8f0HoLn2xLN9nweESntGMSYfM836LEADbop60KJg/exec",
+  /** 既有剪輯 APP（ClipPulse 本機；不重寫） */
+  clipPulseUrl: "http://127.0.0.1:8780/",
+  /** 既有學習計畫（全能學習助手；不重寫。本機請先在 D:\學習APP 開 http 伺服器） */
+  studyPlanUrl: "http://127.0.0.1:8766/",
   requireLogin: true,
   autoRestoreLogin: false,
 });

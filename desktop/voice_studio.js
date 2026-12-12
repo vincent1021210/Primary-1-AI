@@ -48,6 +48,8 @@
     btnFocusPrompt: document.getElementById("btnFocusPrompt"),
     btnToggleTools: document.getElementById("btnToggleTools"),
     btnContactBook: document.getElementById("btnContactBook"),
+    btnClipPulse: document.getElementById("btnClipPulse"),
+    btnStudyPlan: document.getElementById("btnStudyPlan"),
     btnOpenSettings: document.getElementById("btnOpenSettings"),
     btnOpenSettingsMobile: document.getElementById("btnOpenSettingsMobile"),
     btnCloseTools: document.getElementById("btnCloseTools"),
@@ -209,13 +211,7 @@
   }
 
   function showAiThinking() {
-    if (!els.aiThinking) return;
-    if (els.aiThinkingImg) {
-      els.aiThinkingImg.src =
-        "../icons/ai-thinking.png?t=" + String(Date.now());
-    }
-    els.aiThinking.hidden = false;
-    els.aiThinking.setAttribute("aria-hidden", "false");
+    /* 不再顯示「小一思考中」全畫面圖 */
   }
 
   function hideAiThinking() {
@@ -1503,6 +1499,62 @@
     }
   }
 
+  async function runClipPulse(options = {}) {
+    const speak = options.speak !== false;
+    const clip = window.XiaoYiClipPulse;
+    if (!clip?.getSnapshot) {
+      if (speak) speakText("剪輯模組尚未載入");
+      setStatus("剪輯 APP 未載入");
+      return;
+    }
+    try {
+      setStatus("正在連接剪輯 APP…");
+      const snapshot = await clip.getSnapshot();
+      const spoken = clip.formatSpeak(snapshot);
+      const page = clip.pageUrl?.() || "";
+      if (page) openUrlInNewTab(page);
+      showSearchPanel("剪輯 APP", {
+        text: clip.formatPanelText(snapshot),
+        url: "",
+      });
+      hideSearchFrame();
+      if (speak) speakText(spoken);
+      setStatus("已連接剪輯 APP");
+    } catch (err) {
+      const msg = err?.message || String(err);
+      if (speak) speakText(msg);
+      setStatus(`剪輯 APP：${msg}`);
+    }
+  }
+
+  async function runStudyPlan(options = {}) {
+    const speak = options.speak !== false;
+    const plan = window.XiaoYiStudyPlan;
+    if (!plan?.getTodaySummary) {
+      if (speak) speakText("學習計畫模組尚未載入");
+      setStatus("學習計畫未載入");
+      return;
+    }
+    try {
+      setStatus("正在讀取今日學習計畫…");
+      const summary = await plan.getTodaySummary();
+      const spoken = plan.formatSpeak(summary);
+      const page = plan.pageUrl?.() || "";
+      if (page) openUrlInNewTab(page);
+      showSearchPanel("今日學習計畫", {
+        text: plan.formatPanelText(summary),
+        url: "",
+      });
+      hideSearchFrame();
+      if (speak) speakText(spoken);
+      setStatus("已讀取學習計畫");
+    } catch (err) {
+      const msg = err?.message || String(err);
+      if (speak) speakText(msg);
+      setStatus(`學習計畫：${msg}`);
+    }
+  }
+
   function openGoogleSearch(keyword, options = {}) {
     const q = String(keyword || "").trim();
     const speak = options.speak !== false;
@@ -2135,6 +2187,12 @@
       } else if (action.type === "CONTACTBOOK") {
         handled = true;
         await runContactBook({ speak: true });
+      } else if (action.type === "CLIPPULSE") {
+        handled = true;
+        await runClipPulse({ speak: true });
+      } else if (action.type === "STUDYPLAN") {
+        handled = true;
+        await runStudyPlan({ speak: true });
       }
     }
 
@@ -2146,8 +2204,11 @@
           a.type === "WEATHER" ||
           (a.type === "SEARCH" &&
             (/附近|周邊|在地/.test(command) || /附近|周邊/.test(a.value || ""))) ||
-          a.type === "CONTACTBOOK"
+          a.type === "CONTACTBOOK" ||
+          a.type === "CLIPPULSE" ||
+          a.type === "STUDYPLAN"
       );
+      // silentChat＝打字：只顯示不念；語音才念出
       if (!skipSpeak) speakText(speak);
     } else if (!handled) {
       speakText("好的");
@@ -2217,6 +2278,16 @@
       return;
     }
 
+    if (intent.type === "clip_pulse") {
+      await runClipPulse();
+      return;
+    }
+
+    if (intent.type === "study_plan") {
+      await runStudyPlan();
+      return;
+    }
+
     if (intent.type === "youtube") {
       openYoutubeLuckyPlay(intent.detail);
       return;
@@ -2279,7 +2350,13 @@
 
       // 打字：直接送 Gemini，失敗不覆讀指令
       if (fromText) {
-        if (intent.type === "clear" || intent.type === "greeting") {
+        if (
+          intent.type === "clear" ||
+          intent.type === "greeting" ||
+          intent.type === "contact_book" ||
+          intent.type === "clip_pulse" ||
+          intent.type === "study_plan"
+        ) {
           await executeCommandLocal(command);
           return;
         }
@@ -2301,13 +2378,8 @@
         return;
       }
 
-      // 語音：自我介紹／招呼／清空／朗讀本機秒回
-      if (
-        intent.type === "self_intro" ||
-        intent.type === "greeting" ||
-        intent.type === "clear" ||
-        intent.type === "speak"
-      ) {
+      // 語音：詞庫命中直接回答；未命中才思考包裝（電腦版多為聽寫文字，無音訊檔）
+      if (WakeWord.isLexiconDirectIntent?.(intent) || intent.type === "contact_book") {
         await executeCommandLocal(command);
         return;
       }
@@ -2949,6 +3021,12 @@
   els.btnToggleTools?.addEventListener("click", () => openDrawer(els.toolsDrawer));
   els.btnContactBook?.addEventListener("click", () => {
     runContactBook();
+  });
+  els.btnClipPulse?.addEventListener("click", () => {
+    runClipPulse();
+  });
+  els.btnStudyPlan?.addEventListener("click", () => {
+    runStudyPlan();
   });
   els.btnCloseTools?.addEventListener("click", () => closeDrawer(els.toolsDrawer));
   els.btnOpenSettings?.addEventListener("click", () =>

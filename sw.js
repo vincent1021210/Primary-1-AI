@@ -1,5 +1,5 @@
 /* 小一 PWA Service Worker — 基本離線殼層快取 */
-const CACHE = "xiao-yi-v13-contact-book";
+const CACHE = "xiao-yi-v22-lexicon-study-contact";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -17,11 +17,12 @@ const PRECACHE = [
   "./desktop/wake_word.js",
   "./desktop/gemini_tagger.js",
   "./desktop/contact_book.js",
+  "./desktop/clip_pulse.js",
+  "./desktop/study_plan.js",
   "./desktop/config.example.js",
   "./desktop/config.deploy.js",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
-  "./icons/ai-thinking.png",
 ];
 
 self.addEventListener("install", (event) => {
@@ -51,6 +52,10 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  const freshFirst =
+    /\.(html|js|css)(\?|$)/i.test(url.pathname) ||
+    /voice_studio|sw\.js/i.test(url.pathname);
+
   event.respondWith(
     caches.match(req).then((cached) => {
       const network = fetch(req)
@@ -61,7 +66,10 @@ self.addEventListener("fetch", (event) => {
           }
           return res;
         })
-        .catch(() => cached);
+        .catch(() => null);
+      if (freshFirst) {
+        return network.then((res) => res || cached);
+      }
       return cached || network;
     })
   );

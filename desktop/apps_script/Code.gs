@@ -565,16 +565,18 @@ function googleLogin_(body) {
   if (!idToken) return { ok: false, error: "缺少 Google 登入憑證" };
 
   var props = PropertiesService.getScriptProperties();
+  var androidDefault =
+    "354935544437-2hkjcl5fnsioc3i37i3s98eebe0ggdo5.apps.googleusercontent.com";
   var allowed = [
     String(
       props.getProperty("GOOGLE_CLIENT_ID") ||
         "354935544437-1vrje0je178afce6nturpghuu5r16qp6.apps.googleusercontent.com"
     ).trim(),
-    String(
-      props.getProperty("GOOGLE_CLIENT_ID_ANDROID") ||
-        "354935544437-2hkjcl5fnsioc3i37i3s98eebe0ggdo5.apps.googleusercontent.com"
-    ).trim(),
-  ].filter(Boolean);
+    androidDefault,
+    String(props.getProperty("GOOGLE_CLIENT_ID_ANDROID") || "").trim(),
+  ].filter(function (id, idx, arr) {
+    return id && arr.indexOf(id) === idx;
+  });
 
   var res = UrlFetchApp.fetch(
     "https://oauth2.googleapis.com/tokeninfo?id_token=" +

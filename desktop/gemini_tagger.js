@@ -41,10 +41,23 @@
    - 標籤：[ACTION_WEATHER:地名或GPS]
 5. YouTube（播放、我想聽、看評測／網紅影片）：
    - 標籤：[ACTION_YOUTUBE:修正後的極準播放關鍵字]
-6. 聯絡簿／今日作業／放學公佈欄：
+6. 剪輯 APP／ClipPulse／打開剪輯／幫我剪片／自動上字幕：
+   - 標籤：[ACTION_CLIPPULSE:開啟]
+   - 不要自己編剪輯結果；標籤後只需一句「正在打開剪輯 APP」。
+7. 家庭聯絡簿（不是學習計畫）。同義／口語／誤聽都算：
+   今天聯絡簿是甚麼、是什麼、是啥、寫什麼、有什麼、內容、裡面有沒有；
+   今日／今天的聯絡簿、連絡簿、聯絡本、家庭聯絡簿、班上聯絡簿、聯落簿、連落薄；
+   今日作業、今天功課、回家功課、今日事項、放學公布／公佈欄、老師今天交代。
    - 標籤：[ACTION_CONTACTBOOK:今日]
-7. 自我介紹：不要 ACTION，口語介紹小一功能。
-8. 看圖（有附圖片時）：結合影像＋語音／文字。
+   - 不要自己編作業內容；標籤後只需一句「正在讀今日聯絡簿」。
+8. 學習計畫（全能學習助手，不是聯絡簿、不是剪輯）。同義：
+   今天學習計畫是甚麼、是什麼、是啥、有什麼、內容；
+   今日／今天讀書計畫、讀冊計畫、課業計畫、複習計畫、今天要讀什麼、要讀幾頁、今日課表；
+   打開學習計畫、全能學習助手。
+   - 標籤：[ACTION_STUDYPLAN:今日]
+   - 不要自己編課表；標籤後只需一句「正在讀今日學習計畫」。
+9. 自我介紹：不要 ACTION，口語介紹小一功能。
+10. 看圖（有附圖片時）：結合影像＋語音／文字。
    - 一般看圖問答：不要 ACTION，直接口語回答。
    - 依圖導航： [ACTION_NAV:辨識出的精準地點]
    - 依圖找評測／影片： [ACTION_YOUTUBE:型號或關鍵字＋評測]
@@ -73,7 +86,27 @@
 天空看起來藍，是因為陽光被大氣散射，藍光比較容易往四面八方散開；1234 乘 56 等於 69104。
 
 使用者：「請問你可以幫我寫15字的小說文嗎」
-夜雨敲窗，他把舊信折好，塞回抽屜最深處。`;
+夜雨敲窗，他把舊信折好，塞回抽屜最深處。
+
+使用者：「今天聯絡簿是甚麼」
+[ACTION_CONTACTBOOK:今日]
+正在讀今日聯絡簿。
+
+使用者：「今天聯絡簿是什麼」
+[ACTION_CONTACTBOOK:今日]
+正在讀今日聯絡簿。
+
+使用者：「今天學習計畫是甚麼」
+[ACTION_STUDYPLAN:今日]
+正在讀今日學習計畫。
+
+使用者：「打開剪輯APP」
+[ACTION_CLIPPULSE:開啟]
+正在打開剪輯 APP。
+
+使用者：「今天學習計畫是什麼」
+[ACTION_STUDYPLAN:今日]
+正在讀今日學習計畫。`;
 
   let status = "idle"; // idle | ready | error | missing
   let lastError = "";
@@ -181,7 +214,7 @@
     const text = String(raw || "").trim();
     const actions = [];
     const re =
-      /\[ACTION_(SEARCH|NAV|MATH|WEATHER|YOUTUBE|CONTACTBOOK)\s*:\s*([^\]]+)\]/gi;
+      /\[ACTION_(SEARCH|NAV|MATH|WEATHER|YOUTUBE|CONTACTBOOK|CLIPPULSE|STUDYPLAN)\s*:\s*([^\]]+)\]/gi;
     let m;
     while ((m = re.exec(text))) {
       actions.push({
@@ -191,7 +224,7 @@
     }
     let speak = text
       .replace(
-        /\[ACTION_(SEARCH|NAV|MATH|WEATHER|YOUTUBE|CONTACTBOOK)\s*:[^\]]+\]/gi,
+        /\[ACTION_(SEARCH|NAV|MATH|WEATHER|YOUTUBE|CONTACTBOOK|CLIPPULSE|STUDYPLAN)\s*:[^\]]+\]/gi,
         " "
       )
       .replace(/<short\s*pause>/gi, "，")
@@ -377,6 +410,54 @@ ${original}`;
     }
   }
 
+  const TRANSCRIBE_SYSTEM_PROMPT = `# 角色
+你是繁體中文語音轉寫器，不是助理。
+
+# 規則
+- 只輸出使用者說的話，使用台灣繁體中文。
+- 不要回答問題、不要解釋、不要加「使用者說」、不要 ACTION 標籤。
+- 自動忽略雜音；口誤／聽錯請依台灣小學用語糾正（例：連絡簿→聯絡簿、糕點站→高鐵站）。
+- 可保留喚醒詞「小一小一」「你好」。`;
+
+  /**
+   * 音訊 → 繁體中文文字（詞庫前處理）
+   */
+  async function transcribe(audio, options = {}) {
+    if (!audio?.data) return "";
+    if (!canCallGemini()) {
+      status = "missing";
+      lastError = "AI 後端未就緒，請先登入";
+      emit();
+      throw new Error(lastError);
+    }
+    const hint = String(options.hint || "").trim();
+    const userText = hint
+      ? `若聽不清楚可參考此草稿（仍以音訊為準）：\n${hint}\n\n請只輸出轉寫文字。`
+      : "請只輸出這段語音的繁體中文轉寫。";
+    try {
+      const answer = await callGeminiStudio({
+        userText,
+        systemInstruction: TRANSCRIBE_SYSTEM_PROMPT,
+        temperature: 0,
+        maxOutputTokens: 256,
+        audio,
+      });
+      status = "ready";
+      lastError = "";
+      emit();
+      return String(answer || "")
+        .replace(/\[ACTION_[^\]]+\]/gi, " ")
+        .replace(/^[\s「『"']+|[\s」』"']+$/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    } catch (err) {
+      status = "error";
+      lastError = err?.message || String(err);
+      emit();
+      throw err;
+    }
+  }
+
   /**
    * 小一大腦：糾錯＋ACTION 標籤＋口語回覆（可附圖片／語音多模態）
    */
@@ -440,6 +521,7 @@ ${original}`;
 
   global.GeminiTagger = {
     tag,
+    transcribe,
     assist,
     parseAssistResponse,
     getState,

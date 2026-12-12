@@ -715,6 +715,21 @@
     }
     el.hidden = false;
 
+    const origin = String(location.origin || "");
+    const isLocalOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(
+      origin
+    );
+    if (isLocalOrigin && !native) {
+      const live =
+        "https://vincent1021210.github.io/Primary-1-AI/mobile/voice_studio.html";
+      el.innerHTML =
+        '<p class="auth-hint" style="margin:0 0 8px;color:#c5221f">本機網址尚未加入 Google OAuth 來源，會出現 origin_mismatch 並一直轉圈。</p>' +
+        '<p class="auth-hint" style="margin:0">請改用正式站登入：<a href="' +
+        live +
+        '">開啟 GitHub Pages 小一</a></p>';
+      return () => {};
+    }
+
     const handleCred = async (response) => {
       try {
         const cred = String(response?.credential || "").trim();

@@ -19,6 +19,10 @@ window.APP_CONFIG = {
   /** 既有家庭聯絡簿前端與 JSON API（可留空） */
   contactBookUrl: "",
   contactBookApiUrl: "",
+  /** 既有剪輯 APP（ClipPulse）本機網址 */
+  clipPulseUrl: "http://127.0.0.1:8780/",
+  /** 既有學習計畫（全能學習助手）網址 */
+  studyPlanUrl: "http://127.0.0.1:8766/",
   /** 有設定 appsScriptAuthUrl 時，是否強制登入才可用助理（預設 true） */
   requireLogin: true,
   /** true 才會記住登入、重新整理自動進去；預設請保持 false */
