@@ -1,5 +1,5 @@
 /* 小一 PWA Service Worker — 基本離線殼層快取 */
-const CACHE = "xiao-yi-v25-handsfree-3s";
+const CACHE = "xiao-yi-v26-music-intent";
 const PRECACHE = [
   "./",
   "./index.html",

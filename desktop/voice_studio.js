@@ -1600,15 +1600,40 @@
    * YouTube 直達：Google「I'm Feeling Lucky」+ site:youtube.com
    * 免 API Key，盡量跳過搜尋列表直達第一筆影片。
    */
-  function openYoutubeLuckyPlay(keyword, options = {}) {
-    const q = String(keyword || "").trim();
-    const speak = options.speak !== false;
-    if (!q) {
-      if (speak) speakText("沒有擷取到要播放的關鍵字");
-      setStatus("YouTube 關鍵字為空");
-      return null;
+  function musicPlayerUrl() {
+    const fromCfg = window.APP_CONFIG?.musicUrl;
+    if (fromCfg) return String(fromCfg);
+    try {
+      return new URL("../music/", location.href).href;
+    } catch (_) {
+      return "https://vincent1021210.github.io/Primary-1-AI/music/";
     }
-    // btnI=1 → I'm Feeling Lucky；加上 site:youtube.com 提高直達影片機率
+  }
+
+  function openMusicPlayer(options = {}) {
+    const speak = options.speak !== false;
+    const url = musicPlayerUrl();
+    const win = openUrlInNewTab(url);
+    showSearchPanel("免費音樂", {
+      text: `已開啟音樂播放器\n${url}\n可搜尋歌名，或直接播熱門清單。`,
+      url: "",
+    });
+    hideSearchFrame();
+    if (speak) speakText("好的，幫你打開音樂播放器，可以直接搜尋歌名。");
+    setStatus("已開啟音樂播放器");
+    return win;
+  }
+
+  function openYoutubeLuckyPlay(keyword, options = {}) {
+    const speak = options.speak !== false;
+    let q = String(keyword || "").trim();
+    if (typeof WakeWord.extractYoutubeKeyword === "function") {
+      const cleaned = WakeWord.extractYoutubeKeyword(q);
+      if (cleaned) q = cleaned;
+    }
+    if (WakeWord.isBareMusicKeyword?.(q) || !q) {
+      return openMusicPlayer(options);
+    }
     const luckyQuery = /site:\s*youtube\.com/i.test(q)
       ? q
       : `${q} site:youtube.com`;

@@ -389,6 +389,43 @@
     return false;
   }
 
+  function isYoutubePlayIntent(command) {
+    const c = stripWakePrefix(command);
+    if (!c) return false;
+    if (/youtube|油管|我想聽|我想看|播一下|播放|播個|播首|播一集/i.test(c)) {
+      return true;
+    }
+    if (/播/.test(c) && /影片|歌|音樂|頻道|最新/.test(c)) return true;
+    if (/放音樂|聽音樂|聽歌|放歌|來點音樂|播點音樂|聽點歌/.test(c)) return true;
+    return false;
+  }
+
+  /** 去掉客套／播放動詞；沒有歌名時回空字串（勿把「你可以嗎」當關鍵字） */
+  function extractYoutubeKeyword(raw) {
+    let s = stripWakePrefix(raw) || String(raw || "");
+    s = s.replace(
+      /你可以幫我|能不能幫我|可以幫我|請幫我|幫我|麻煩你|麻煩您|麻煩|可不可以|能不能|可以嗎|好不好|好嗎|行不行/g,
+      " "
+    );
+    s = s.replace(
+      /youtube|油管|我想聽|我想看|請你|請您|請|在上面|上面|播放|播一下|播個|播首|播一集|播點|來點|放一下|的影片|影片|的歌|歌曲|音樂|頻道|最新那一集|那一集/gi,
+      " "
+    );
+    s = s.replace(/[播放]/g, " ");
+    s = s.replace(/[嗎嘛呀啊呢喔哦了吧～~]+/g, " ");
+    s = s.replace(/[，。！？、,.!?]+/g, " ");
+    s = s.replace(/\s+/g, " ").trim();
+    if (!s || s.length < 2) return "";
+    if (/^(你|妳|您|可以|請|的)+$/.test(s)) return "";
+    return s;
+  }
+
+  function isBareMusicKeyword(keyword) {
+    const t = String(keyword || "").replace(/\s+/g, "");
+    if (!t) return true;
+    return /^(音樂|歌曲|歌|影片|youtube|油管|你可以嗎|可以嗎|可以)$/i.test(t);
+  }
+
   function classifyCommand(command) {
     const c = String(command || "");
     if (/傳訊息|傳簡訊|寄訊息|發訊息/.test(c)) {
@@ -440,22 +477,12 @@
         detail: extractNearbyTarget(c),
       };
     }
-    // YouTube 播放（本機備援；優先仍走 Gemini ACTION_YOUTUBE）
-    if (
-      /youtube|油管|我想聽|我想看|播一下|播放|播個|播首|播一集/i.test(c) ||
-      (/播/.test(c) && /影片|歌|音樂|頻道|最新/.test(c))
-    ) {
-      const detail = c
-        .replace(
-          /youtube|油管|我想聽|我想看|幫我|請|在|上面|播放|播一下|播個|播首|播一集|播|的影片|影片|的歌|歌曲|音樂|頻道|最新那一集|那一集/gi,
-          " "
-        )
-        .replace(/\s+/g, " ")
-        .trim();
+    // YouTube／音樂（本機備援；沒有歌名則 detail 為空，前端開音樂頁）
+    if (isYoutubePlayIntent(c)) {
       return {
         type: "youtube",
         label: "YouTube 播放",
-        detail: detail || c,
+        detail: extractYoutubeKeyword(c),
       };
     }
     // 明確「搜尋／尋找」→ Google；純天氣用語另走頁內氣象
@@ -523,6 +550,9 @@
     isContactBookIntent,
     isClipPulseIntent,
     isStudyPlanIntent,
+    isYoutubePlayIntent,
+    extractYoutubeKeyword,
+    isBareMusicKeyword,
     isLexiconDirectIntent,
     classifyCommand,
   };

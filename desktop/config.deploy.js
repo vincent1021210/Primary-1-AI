@@ -21,6 +21,8 @@ window.APP_CONFIG = Object.assign(window.APP_CONFIG || {}, {
   clipPulseUrl: "http://127.0.0.1:8780/",
   /** 既有學習計畫（全能學習助手；不重寫。本機請先在 D:\學習APP 開 http 伺服器） */
   studyPlanUrl: "http://127.0.0.1:8766/",
+  /** 獨立免費音樂播放器（沒有歌名時開啟） */
+  musicUrl: "https://vincent1021210.github.io/Primary-1-AI/music/",
   requireLogin: true,
   autoRestoreLogin: false,
 });

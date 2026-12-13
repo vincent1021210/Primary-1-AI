@@ -23,6 +23,7 @@ window.APP_CONFIG = {
   clipPulseUrl: "http://127.0.0.1:8780/",
   /** 既有學習計畫（全能學習助手）網址 */
   studyPlanUrl: "http://127.0.0.1:8766/",
+  musicUrl: "https://vincent1021210.github.io/Primary-1-AI/music/",
   /** 有設定 appsScriptAuthUrl 時，是否強制登入才可用助理（預設 true） */
   requireLogin: true,
   /** true 才會記住登入、重新整理自動進去；預設請保持 false */
