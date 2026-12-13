@@ -136,7 +136,8 @@
   const SILENCE_MS_DESKTOP = 1200;
   const SILENCE_MS_MOBILE = 1500;
   /** 對話模式：音量條／辨識安靜滿額才自動送出 */
-  const HANDSFREE_SILENCE_MS = 5000;
+  const HANDSFREE_SILENCE_MS = 3000;
+  const HANDSFREE_SILENCE_SEC = Math.round(HANDSFREE_SILENCE_MS / 1000);
   const MIC_QUIET_LEVEL = 0.08;
   const MIC_LOUD_LEVEL = 0.35;
   const BARGE_LOUD_MS = 300;
@@ -855,8 +856,8 @@
     if (remainSec === lastHandsfreeCountdown) return;
     lastHandsfreeCountdown = remainSec;
     if (remainSec <= 0) return;
-    setStatus(`安靜 ${remainSec}／5 秒後送出`);
-    setBadge("awake", `安靜 ${remainSec}／5`);
+    setStatus(`安靜 ${remainSec}／${HANDSFREE_SILENCE_SEC} 秒後送出`);
+    setBadge("awake", `安靜 ${remainSec}／${HANDSFREE_SILENCE_SEC}`);
   }
 
   function tickHandsfreeVad(level) {
@@ -1162,7 +1163,7 @@
       setStatus(`${reason}；請在 5 秒內繼續說`);
     } else if (wantListen && isHandsfree()) {
       setBadge("listening", "對話中");
-      setStatus(`${reason}；說完安靜 5 秒會自動送出`);
+      setStatus(`${reason}；說完安靜 ${HANDSFREE_SILENCE_SEC} 秒會自動送出`);
     } else if (wantListen) {
       setBadge("listening", "聽寫中");
       setStatus(reason);
@@ -1213,7 +1214,7 @@
         armFollowUpAfterSpeak();
       } else if (wantListen && isHandsfree()) {
         setBadge("listening", "對話中");
-        setStatus("說完後請保持安靜約 5 秒會自動送出");
+        setStatus(`說完後請保持安靜約 ${HANDSFREE_SILENCE_SEC} 秒會自動送出`);
         resetHandsfreeQuietClock();
       } else if (wantListen) {
         setBadge("listening", "聽寫中");
@@ -2687,7 +2688,7 @@
       els.btnHandsfree.classList.toggle("active", handsOn);
       els.btnHandsfree.title = handsOn
         ? "停止對話模式"
-        : "對話：說完安靜 5 秒自動送出，可打斷小一";
+        : `對話：說完安靜 ${HANDSFREE_SILENCE_SEC} 秒自動送出，可打斷小一`;
     }
     if (els.btnListen) {
       els.btnListen.textContent = dictOn ? "停止聽寫" : "一般聽寫";
@@ -2712,7 +2713,7 @@
         setStatus("喚醒模式已啟動：請說「小一小一」再下指令");
       } else if (listenMode === "handsfree") {
         setBadge("listening", "對話中");
-        setStatus("對話模式：直接說話，安靜約 5 秒後自動送出。可打斷小一。");
+        setStatus(`對話模式：直接說話，安靜約 ${HANDSFREE_SILENCE_SEC} 秒後自動送出。可打斷小一。`);
       } else {
         setBadge("listening", "聽寫中");
         setStatus("一般聽寫中；停頓約 1 秒後自動加標籤");
@@ -2746,7 +2747,7 @@
           listenMode === "wake"
             ? "尚未聽到語音，持續等待「小一小一」…"
             : listenMode === "handsfree"
-              ? "還沒聽到話，繼續聽；說完請安靜約 5 秒"
+              ? `還沒聽到話，繼續聽；說完請安靜約 ${HANDSFREE_SILENCE_SEC} 秒`
               : "沒有偵測到語音，繼續聆聽中…"
         );
       } else if (err !== "aborted") {
@@ -2973,7 +2974,7 @@
           mode === "wake"
             ? "降噪監聽中：請說「小一小一」或「你好」"
             : mode === "handsfree"
-              ? "對話模式已開：直接說話，安靜約 5 秒後自動送出"
+              ? `對話模式已開：直接說話，安靜約 ${HANDSFREE_SILENCE_SEC} 秒後自動送出`
               : "降噪聽寫中…"
         );
       }
