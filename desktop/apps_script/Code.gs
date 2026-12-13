@@ -29,7 +29,7 @@ function doGet(e) {
     service: "xiao-yi-auth",
     hasGeminiKey: Boolean(readGeminiApiKey_()),
     hint:
-      "POST：sendRegisterCode|register|login|googleLogin|getSecurityQuestion|resetPassword|logout|me|appendHistory|listHistory|geminiAssist",
+      "POST：sendRegisterCode|register|login|googleLogin|getSecurityQuestion|resetPassword|logout|me|appendHistory|listHistory|geminiAssist|youtubeSearch",
   });
 }
 
@@ -74,6 +74,9 @@ function doPost(e) {
     }
     if (action === "geminiassist" || action === "gemini_assist") {
       return jsonOut_(geminiAssist_(body));
+    }
+    if (action === "youtubesearch" || action === "youtube_search") {
+      return jsonOut_(youtubeSearch_(body));
     }
 
     return jsonOut_({ ok: false, error: "未知 action" });
@@ -704,6 +707,75 @@ function listHistory_(body) {
     }
   }
   return { ok: true, items: rows };
+}
+
+function readYoutubeApiKey_() {
+  var props = PropertiesService.getScriptProperties();
+  return String(props.getProperty("YOUTUBE_API_KEY") || "").trim();
+}
+
+/**
+ * YouTube Data API v3 搜尋（金鑰放指令碼屬性 YOUTUBE_API_KEY，勿放前端）
+ */
+function youtubeSearch_(body) {
+  var session = resolveSession_(body.token);
+  if (!session) return { ok: false, error: "未登入或工作階段已過期" };
+  var key = readYoutubeApiKey_();
+  if (!key) {
+    return {
+      ok: false,
+      error:
+        "後端尚未設定 YOUTUBE_API_KEY。請在 Apps Script「專案設定 → 指令碼屬性」新增此名稱並貼上 YouTube Data API v3 金鑰。",
+    };
+  }
+  var q = String(body.q || body.query || "").trim();
+  if (!q) return { ok: false, error: "請輸入歌名或歌手" };
+  var maxResults = Number(body.maxResults);
+  if (isNaN(maxResults) || maxResults < 1) maxResults = 10;
+  if (maxResults > 15) maxResults = 15;
+  var url =
+    "https://www.googleapis.com/youtube/v3/search?part=snippet&type=video" +
+    "&videoCategoryId=10&maxResults=" +
+    encodeURIComponent(String(maxResults)) +
+    "&q=" +
+    encodeURIComponent(q) +
+    "&key=" +
+    encodeURIComponent(key);
+  var res = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+  var code = res.getResponseCode();
+  var raw = res.getContentText() || "{}";
+  var data;
+  try {
+    data = JSON.parse(raw);
+  } catch (e) {
+    return { ok: false, error: "YouTube 回應不是 JSON（HTTP " + code + "）" };
+  }
+  if (code < 200 || code >= 300) {
+    var msg = (data.error && data.error.message) || "YouTube HTTP " + code;
+    if (code === 403 || /quota/i.test(String(msg))) {
+      msg = "YouTube 搜尋配額已用完，請改播熱門清單或明日再搜。";
+    }
+    return { ok: false, error: msg, status: code };
+  }
+  var items = data.items || [];
+  var tracks = [];
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i];
+    var vid = it && it.id && it.id.videoId ? String(it.id.videoId) : "";
+    if (!vid) continue;
+    var sn = it.snippet || {};
+    var thumbs = sn.thumbnails || {};
+    var thumb =
+      (thumbs.medium && thumbs.medium.url) ||
+      (thumbs.default && thumbs.default.url) ||
+      "";
+    tracks.push({
+      id: vid,
+      title: String(sn.title || vid),
+      thumb: thumb,
+    });
+  }
+  return { ok: true, tracks: tracks };
 }
 
 /**

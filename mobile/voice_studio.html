@@ -20,7 +20,7 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="voice_studio.css?v=100" />
+    <link rel="stylesheet" href="voice_studio.css?v=123" />
   </head>
   <body class="auth-locked platform-mobile">
     <div id="authGate" class="auth-gate" aria-live="polite">
@@ -395,6 +395,14 @@
             </button>
             <button
               type="button"
+              id="btnHandsfree"
+              class="handsfree-btn"
+              title="對話：說完安靜 5 秒自動送出，可打斷小一"
+            >
+              對話
+            </button>
+            <button
+              type="button"
               id="btnWake"
               class="mic-btn"
               title="點一下開始錄音，說完再點一次送出"
@@ -409,7 +417,7 @@
           </form>
           <p id="status" class="status">點麥克風開始錄音，說完再點一次</p>
           <p class="voice-tip">
-            語音會錄下後交給 Gemini 理解並回覆；建議配戴耳機，環境安靜時效果更好。
+            點「對話」後直接說話，說完請保持安靜約 5 秒會自動送出；開口可打斷小一。建議配戴耳機。麥克風仍可點一下錄音、再說完再點一次。
           </p>
           <p class="disclaimer">小一是 AI，有時可能會出錯。</p>
         </section>
@@ -554,14 +562,14 @@
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <script src="../desktop/auth.js?v=95"></script>
     <script src="../desktop/auto_tag.js?v=42"></script>
-    <script src="../desktop/wake_word.js?v=100"></script>
+    <script src="../desktop/wake_word.js?v=101"></script>
     <script src="../desktop/contact_book.js?v=1"></script>
     <script src="../desktop/clip_pulse.js?v=1"></script>
     <script src="../desktop/study_plan.js?v=1"></script>
-    <script src="../desktop/gemini_tagger.js?v=100"></script>
+    <script src="../desktop/gemini_tagger.js?v=101"></script>
     <script type="module" src="../desktop/webllm_tagger.js?v=42"></script>
     <script src="watch_ble.js?v=1"></script>
-    <script src="voice_studio.js?v=122"></script>
+    <script src="voice_studio.js?v=123"></script>
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {

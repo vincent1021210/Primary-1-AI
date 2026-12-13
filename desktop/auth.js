@@ -413,7 +413,9 @@
       // 後端拒絕 session：一律清掉本機 token（含手機「保持登入」殘留的舊後端 token）
       if (
         /未登入|工作階段已過期|帳號不存在|unauthorized|401/i.test(errMsg) &&
-        /^(me|geminiassist|appendhistory|listhistory)$/i.test(String(action || ""))
+        /^(me|geminiassist|appendhistory|listhistory|youtubesearch)$/i.test(
+          String(action || "")
+        )
       ) {
         clearSession();
         throw new Error("登入已失效，請重新登入後再試");

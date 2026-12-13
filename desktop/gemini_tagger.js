@@ -96,6 +96,14 @@
 [ACTION_CONTACTBOOK:今日]
 正在讀今日聯絡簿。
 
+使用者：「今日作業寫什麼」
+[ACTION_CONTACTBOOK:今日]
+正在讀今日聯絡簿。
+
+使用者：「放學公佈欄」
+[ACTION_CONTACTBOOK:今日]
+正在讀今日聯絡簿。
+
 使用者：「今天學習計畫是甚麼」
 [ACTION_STUDYPLAN:今日]
 正在讀今日學習計畫。

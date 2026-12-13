@@ -1300,6 +1300,34 @@ body.auth-locked .app {
   background: #e8eaed;
 }
 
+.handsfree-btn {
+  border: none;
+  background: #f1f3f4;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.handsfree-btn:hover {
+  background: #e8eaed;
+}
+
+.handsfree-btn.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.handsfree-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .send-btn {
   width: 44px;
   height: 44px;

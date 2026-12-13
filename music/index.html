@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>免費音樂播放器 · YouTube</title>
+    <link rel="icon" type="image/png" href="../icons/icon-192.png" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0f1115;
+        --card: #1a1d24;
+        --ink: #e8eaed;
+        --muted: #9aa0a6;
+        --line: #2d3139;
+        --accent: #1a73e8;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+        max-width: 720px;
+        margin-inline: auto;
+        padding: 20px 16px 48px;
+      }
+      h1 { font-size: 1.35rem; margin: 0 0 8px; }
+      .lead { color: var(--muted); font-size: 14px; line-height: 1.55; margin: 0 0 16px; }
+      .search-row { display: flex; gap: 8px; margin-bottom: 12px; }
+      #keyword {
+        flex: 1;
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: var(--card);
+        color: var(--ink);
+        font-size: 16px;
+      }
+      button {
+        border: none;
+        border-radius: 8px;
+        padding: 10px 14px;
+        background: var(--accent);
+        color: #fff;
+        cursor: pointer;
+        font-size: 14px;
+      }
+      button.ghost { background: #2d3139; }
+      button:disabled { opacity: 0.45; cursor: not-allowed; }
+      #player {
+        margin-top: 8px;
+        width: 100%;
+        min-height: 200px;
+        background: #000;
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+      #status { color: var(--muted); font-size: 13px; min-height: 1.4em; }
+      .track {
+        padding: 10px 8px;
+        border-bottom: 1px solid var(--line);
+        cursor: pointer;
+      }
+      .track:hover, .track.active { background: #22262e; }
+      .auth-row { margin: 0 0 12px; }
+      a { color: #8ab4f8; }
+      .hint { font-size: 12px; color: var(--muted); line-height: 1.5; }
+    </style>
+  </head>
+  <body>
+    <h1>免費音樂播放器</h1>
+    <p class="lead">
+      用 YouTube 官方 IFrame 播放（畫面必須可見）。搜尋走小一後端 YouTube Data API，前端沒有 API 金鑰。未登入或未設金鑰時可播熱門清單。
+    </p>
+    <p class="auth-row" id="authRow">
+      <span id="authStatus">檢查登入中…</span>
+      <a href="../mobile/voice_studio.html">前往小一登入</a>
+    </p>
+    <div id="googleBtn" hidden></div>
+    <div class="search-row">
+      <input id="keyword" type="text" placeholder="輸入歌名或歌手…" value="周杰倫" />
+      <button type="button" id="btnSearch">搜尋</button>
+    </div>
+    <div id="player" title="YouTube 播放器（須保持可見）"></div>
+    <div class="controls">
+      <button type="button" class="ghost" id="btnPlay">播放</button>
+      <button type="button" class="ghost" id="btnPause">暫停</button>
+      <button type="button" class="ghost" id="btnNext">下一首</button>
+      <button type="button" class="ghost" id="btnHot">熱門清單</button>
+    </div>
+    <p id="status"></p>
+    <div id="results"></div>
+    <p class="hint">
+      請遵守 YouTube 條款：不可隱藏播放器只播聲音、不可提供下載。搜尋每次約扣 100 點配額（免費額度一天約 100 次）；熱門清單的 videoId 不扣配額。
+      後端請在 Apps Script 指令碼屬性新增 <code>YOUTUBE_API_KEY</code>（Google Cloud 啟用 YouTube Data API v3）。
+    </p>
+    <script src="../desktop/config.example.js"></script>
+    <script src="../desktop/config.deploy.js"></script>
+    <script src="../desktop/config.local.js" onerror="/* optional */"></script>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script src="../desktop/auth.js"></script>
+    <script src="https://www.youtube.com/iframe_api"></script>
+    <script src="player.js"></script>
+  </body>
+</html>

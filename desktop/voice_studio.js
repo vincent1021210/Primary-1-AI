@@ -11,6 +11,7 @@
     rateValue: document.getElementById("rateValue"),
     btnListen: document.getElementById("btnListen"),
     btnWake: document.getElementById("btnWake"),
+    btnHandsfree: document.getElementById("btnHandsfree"),
     btnSpeak: document.getElementById("btnSpeak"),
     btnStop: document.getElementById("btnStop"),
     btnStopSpeak: document.getElementById("btnStopSpeak"),
@@ -113,7 +114,7 @@
   let wantListen = false;
   /** 打字對話：只顯示文字、不朗讀 */
   let silentChat = false;
-  /** @type {'dictation' | 'wake'} */
+  /** @type {'dictation' | 'wake' | 'handsfree'} */
   let listenMode = "dictation";
   let tagQueue = Promise.resolve();
   const wakeSession = WakeWord.createSession({
@@ -134,6 +135,15 @@
   /** 完全安靜多久才認定講完（手機 isFinal 過敏感，需拼圖） */
   const SILENCE_MS_DESKTOP = 1200;
   const SILENCE_MS_MOBILE = 1500;
+  /** 對話模式：音量條／辨識安靜滿額才自動送出 */
+  const HANDSFREE_SILENCE_MS = 5000;
+  const MIC_QUIET_LEVEL = 0.08;
+  const MIC_LOUD_LEVEL = 0.35;
+  const BARGE_LOUD_MS = 300;
+  let handsfreeQuietSince = 0;
+  let bargeLoudSince = 0;
+  let lastHandsfreeCountdown = -1;
+  let handsfreeSending = false;
   /** 結果面板顯示 5 秒後自動消失 */
   const SEARCH_PANEL_AUTO_HIDE_MS = 0; // 0 = 不自動隱藏
   let searchPanelHideTimer = null;
@@ -201,6 +211,7 @@
       );
     }
     if (els.btnWake) els.btnWake.disabled = !on;
+    if (els.btnHandsfree) els.btnHandsfree.disabled = !on;
     if (els.btnListen) els.btnListen.disabled = !on;
     document.body.classList.toggle("voice-assistant-off", !on);
   }
@@ -812,6 +823,119 @@
     return isMobileOrTwa() ? SILENCE_MS_MOBILE : SILENCE_MS_DESKTOP;
   }
 
+  function isHandsfree() {
+    return listenMode === "handsfree";
+  }
+
+  function puzzleHasText() {
+    return Boolean(
+      String(finalTranscriptCache || "").trim() ||
+        String(lastInterimTranscript || "").trim()
+    );
+  }
+
+  function resetHandsfreeQuietClock() {
+    handsfreeQuietSince = 0;
+    lastHandsfreeCountdown = -1;
+  }
+
+  function bargeInTts() {
+    if (!isHandsfree()) return false;
+    if (!synth?.speaking) return false;
+    try {
+      synth.cancel();
+    } catch (_) {}
+    ttsPausedListen = false;
+    resetHandsfreeQuietClock();
+    bargeLoudSince = 0;
+    return true;
+  }
+
+  function showHandsfreeCountdown(remainSec) {
+    if (remainSec === lastHandsfreeCountdown) return;
+    lastHandsfreeCountdown = remainSec;
+    if (remainSec <= 0) return;
+    setStatus(`安靜 ${remainSec}／5 秒後送出`);
+    setBadge("awake", `安靜 ${remainSec}／5`);
+  }
+
+  function tickHandsfreeVad(level) {
+    if (!isHandsfree() || !wantListen) {
+      resetHandsfreeQuietClock();
+      bargeLoudSince = 0;
+      return;
+    }
+    if (synth?.speaking) {
+      resetHandsfreeQuietClock();
+      if (level >= MIC_LOUD_LEVEL) {
+        if (!bargeLoudSince) bargeLoudSince = Date.now();
+        else if (Date.now() - bargeLoudSince >= BARGE_LOUD_MS) bargeInTts();
+      } else {
+        bargeLoudSince = 0;
+      }
+      return;
+    }
+    bargeLoudSince = 0;
+    if (!puzzleHasText() || handsfreeSending) {
+      resetHandsfreeQuietClock();
+      return;
+    }
+    if (level >= MIC_QUIET_LEVEL) {
+      resetHandsfreeQuietClock();
+      return;
+    }
+    if (!handsfreeQuietSince) handsfreeQuietSince = Date.now();
+    const elapsed = Date.now() - handsfreeQuietSince;
+    const remain = Math.ceil((HANDSFREE_SILENCE_MS - elapsed) / 1000);
+    if (remain > 0) showHandsfreeCountdown(remain);
+    if (elapsed >= HANDSFREE_SILENCE_MS) {
+      resetHandsfreeQuietClock();
+      flushSpeechPuzzle();
+    }
+  }
+
+  function armHandsfreeSttSilence() {
+    clearTimeout(silenceTimer);
+    const started = Date.now();
+    const tick = () => {
+      if (!isHandsfree() || !puzzleHasText() || handsfreeSending) {
+        silenceTimer = null;
+        return;
+      }
+      if (synth?.speaking) {
+        silenceTimer = setTimeout(tick, 250);
+        return;
+      }
+      const elapsed = Date.now() - started;
+      const remain = Math.ceil((HANDSFREE_SILENCE_MS - elapsed) / 1000);
+      if (remain > 0) {
+        showHandsfreeCountdown(remain);
+        silenceTimer = setTimeout(tick, 250);
+        return;
+      }
+      silenceTimer = null;
+      flushSpeechPuzzle();
+    };
+    silenceTimer = setTimeout(tick, 250);
+  }
+
+  function processHandsfreeSpeech(full) {
+    const cmd = String(full || "").trim();
+    els.interim.textContent = "";
+    if (!cmd || handsfreeSending) return;
+    if (isUnclearCommand(cmd)) {
+      setStatus("沒聽清楚，請再說一次");
+      return;
+    }
+    handsfreeSending = true;
+    resetHandsfreeQuietClock();
+    setStatus(`對話送出：『${cmd}』`);
+    Promise.resolve(executeCommand(cmd)).finally(() => {
+      handsfreeSending = false;
+      resetHandsfreeQuietClock();
+    });
+  }
+
   function clearSpeechPuzzle() {
     if (silenceTimer) {
       clearTimeout(silenceTimer);
@@ -920,6 +1044,8 @@
     if (!full) return;
     if (listenMode === "wake") {
       processAssembledWakeSpeech(full);
+    } else if (listenMode === "handsfree") {
+      processHandsfreeSpeech(full);
     } else {
       appendFinal(full);
       els.interim.textContent = "";
@@ -947,12 +1073,15 @@
     }
     if (interimTranscript) lastInterimTranscript = interimTranscript;
 
-    // 使用者開口時打斷 TTS，避免喇叭回授蓋掉指令（搭配 echoCancellation）
+    // 對話模式：辨識到字即可打斷朗讀（喚醒模式朗讀時已關辨識）
     if (gotVoice && synth?.speaking) {
-      try {
-        synth.cancel();
-      } catch (_) {}
-      ttsPausedListen = false;
+      if (isHandsfree()) bargeInTts();
+      else {
+        try {
+          synth.cancel();
+        } catch (_) {}
+        ttsPausedListen = false;
+      }
     }
 
     const showing = `${finalTranscriptCache || ""}${interimTranscript || lastInterimTranscript || ""}`.trim();
@@ -964,12 +1093,25 @@
         setWakeUi("awake", showing);
       } else if (listenMode === "wake") {
         setBadge("listening", "聽取中");
+      } else if (listenMode === "handsfree") {
+        setBadge("listening", "對話中");
       } else {
         setBadge("listening", "聽寫中");
       }
     }
 
     if (!finalTranscriptCache && !interimTranscript && !lastInterimTranscript) {
+      return;
+    }
+
+    if (isHandsfree()) {
+      resetHandsfreeQuietClock();
+      if (micAnalyser || micMeterRaf) {
+        clearTimeout(silenceTimer);
+        silenceTimer = null;
+        return;
+      }
+      armHandsfreeSttSilence();
       return;
     }
 
@@ -1018,6 +1160,9 @@
     if (wantListen && listenMode === "wake") {
       armFollowUpAfterSpeak();
       setStatus(`${reason}；請在 5 秒內繼續說`);
+    } else if (wantListen && isHandsfree()) {
+      setBadge("listening", "對話中");
+      setStatus(`${reason}；說完安靜 5 秒會自動送出`);
     } else if (wantListen) {
       setBadge("listening", "聽寫中");
       setStatus(reason);
@@ -1039,8 +1184,13 @@
       return;
     }
 
-    // 朗讀期間暫停辨識（已取消語音打斷，避免喇叭回授誤觸）
-    const shouldResume = wantListen;
+    // 喚醒／聽寫：朗讀時關辨識。對話模式保持辨識以便打斷。
+    const keepListenDuringTts = isHandsfree() && wantListen;
+    const shouldResume = wantListen && !keepListenDuringTts;
+    if (keepListenDuringTts) {
+      clearSpeechPuzzle();
+      resetHandsfreeQuietClock();
+    }
     if (shouldResume && recognition && listening) {
       ttsPausedListen = true;
       ignoreEndOnce = true;
@@ -1061,6 +1211,10 @@
       // 說完後 5 秒內說話 → 小一繼續回話／執行（不必再喚醒）
       if (wantListen && listenMode === "wake") {
         armFollowUpAfterSpeak();
+      } else if (wantListen && isHandsfree()) {
+        setBadge("listening", "對話中");
+        setStatus("說完後請保持安靜約 5 秒會自動送出");
+        resetHandsfreeQuietClock();
       } else if (wantListen) {
         setBadge("listening", "聽寫中");
       } else {
@@ -2524,9 +2678,16 @@
   function updateListenButtons() {
     const wakeOn = listenMode === "wake" && (wantListen || listening);
     const dictOn = listenMode === "dictation" && (wantListen || listening);
+    const handsOn = listenMode === "handsfree" && (wantListen || listening);
     if (els.btnWake) {
       els.btnWake.classList.toggle("active", wakeOn);
       els.btnWake.title = wakeOn ? "停止喚醒監聽" : "啟動喚醒監聽";
+    }
+    if (els.btnHandsfree) {
+      els.btnHandsfree.classList.toggle("active", handsOn);
+      els.btnHandsfree.title = handsOn
+        ? "停止對話模式"
+        : "對話：說完安靜 5 秒自動送出，可打斷小一";
     }
     if (els.btnListen) {
       els.btnListen.textContent = dictOn ? "停止聽寫" : "一般聽寫";
@@ -2549,6 +2710,9 @@
         setBadge("listening", "喚醒監聽");
         setWakeUi(wakeSession.isAwake ? "awake" : "listening");
         setStatus("喚醒模式已啟動：請說「小一小一」再下指令");
+      } else if (listenMode === "handsfree") {
+        setBadge("listening", "對話中");
+        setStatus("對話模式：直接說話，安靜約 5 秒後自動送出。可打斷小一。");
       } else {
         setBadge("listening", "聽寫中");
         setStatus("一般聽寫中；停頓約 1 秒後自動加標籤");
@@ -2581,7 +2745,9 @@
         setStatus(
           listenMode === "wake"
             ? "尚未聽到語音，持續等待「小一小一」…"
-            : "沒有偵測到語音，繼續聆聽中…"
+            : listenMode === "handsfree"
+              ? "還沒聽到話，繼續聽；說完請安靜約 5 秒"
+              : "沒有偵測到語音，繼續聆聽中…"
         );
       } else if (err !== "aborted") {
         setStatus(`語音辨識錯誤：${err}`);
@@ -2614,7 +2780,13 @@
         refreshAiStatus();
         setBadge("", "就緒");
         setWakeUi("idle");
-        setStatus(listenMode === "wake" ? "喚醒監聽已結束" : "聽寫已結束");
+        setStatus(
+          listenMode === "wake"
+            ? "喚醒監聽已結束"
+            : listenMode === "handsfree"
+              ? "對話模式已結束"
+              : "聽寫已結束"
+        );
       }
     };
 
@@ -2658,8 +2830,13 @@
         }
         if (els.micMeterHint) {
           els.micMeterHint.textContent =
-            level < 0.08 ? "安靜" : level < 0.35 ? "有聲音" : "夠大聲";
+            level < MIC_QUIET_LEVEL
+              ? "安靜"
+              : level < MIC_LOUD_LEVEL
+                ? "有聲音"
+                : "夠大聲";
         }
+        tickHandsfreeVad(level);
         micMeterRaf = requestAnimationFrame(tick);
       };
       micMeterRaf = requestAnimationFrame(tick);
@@ -2795,7 +2972,9 @@
         setStatus(
           mode === "wake"
             ? "降噪監聽中：請說「小一小一」或「你好」"
-            : "降噪聽寫中…"
+            : mode === "handsfree"
+              ? "對話模式已開：直接說話，安靜約 5 秒後自動送出"
+              : "降噪聽寫中…"
         );
       }
     } catch (err) {
@@ -2898,6 +3077,15 @@
     else startListen("wake");
   });
 
+  els.btnHandsfree?.addEventListener("click", () => {
+    if (!isVoiceAssistantEnabled()) {
+      setStatus("語音助理已關閉，請到設定開啟");
+      return;
+    }
+    if (wantListen && listenMode === "handsfree") stopListen();
+    else startListen("handsfree");
+  });
+
   els.btnListen.addEventListener("click", () => {
     if (!isVoiceAssistantEnabled()) {
       setStatus("語音助理已關閉，請到設定開啟");
@@ -2923,7 +3111,11 @@
     els.interim.textContent = "";
     if (els.promptInput) els.promptInput.value = "";
     closeSearchPanel();
-    setWakeUi(wantListen && listenMode === "wake" ? "listening" : "idle");
+    setWakeUi(
+      wantListen && (listenMode === "wake" || listenMode === "handsfree")
+        ? "listening"
+        : "idle"
+    );
     refreshHeroVisibility();
     setStatus("已開啟新對話");
   }
