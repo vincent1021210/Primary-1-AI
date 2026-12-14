@@ -161,6 +161,9 @@
   let bargeLoudSince = 0;
   let lastHandsfreeCountdown = -1;
   let handsfreeSending = false;
+  /** quiet=安靜 noise=雜訊 speech=要聽的聲音 */
+  let lastMicClass = "quiet";
+  let ttsActive = false;
   /** 結果面板顯示 5 秒後自動消失 */
   const SEARCH_PANEL_AUTO_HIDE_MS = 0; // 0 = 不自動隱藏
   let searchPanelHideTimer = null;
@@ -921,6 +924,23 @@
     return listenMode === "handsfree";
   }
 
+  function classifyMicLevel(level) {
+    const n = Number(level) || 0;
+    if (n < MIC_QUIET_LEVEL) return "quiet";
+    if (n < MIC_LOUD_LEVEL) return "noise";
+    return "speech";
+  }
+
+  function micClassLabel(kind) {
+    if (kind === "speech") return "要聽的聲音";
+    if (kind === "noise") return "雜訊";
+    return "安靜";
+  }
+
+  function isAssistantSpeaking() {
+    return ttsActive || Boolean(synth?.speaking) || isMimoPlaying();
+  }
+
   function puzzleHasText() {
     return Boolean(
       String(finalTranscriptCache || "").trim() ||
@@ -1014,14 +1034,15 @@
   }
 
   function tickHandsfreeVad(level) {
+    lastMicClass = classifyMicLevel(level);
     if (!isHandsfree() || !wantListen) {
       resetHandsfreeQuietClock();
       bargeLoudSince = 0;
       return;
     }
-    if (synth?.speaking || isMimoPlaying()) {
+    if (isAssistantSpeaking()) {
       resetHandsfreeQuietClock();
-      if (level >= MIC_LOUD_LEVEL) {
+      if (lastMicClass === "speech") {
         if (!bargeLoudSince) bargeLoudSince = Date.now();
         else if (Date.now() - bargeLoudSince >= BARGE_LOUD_MS) bargeInTts();
       } else {
@@ -1213,6 +1234,10 @@
 
   /** 動態拼圖：isFinal 只累積，靜音滿額才送出 */
   function onSpeechPuzzleResult(event) {
+    if (isHandsfree() && isAssistantSpeaking()) {
+      return;
+    }
+
     let interimTranscript = "";
     let gotVoice = false;
 
@@ -1234,10 +1259,6 @@
 
     if (gotVoice) {
       if (isHandsfree()) {
-        bargeInTts();
-        try {
-          window.XiaoYiAndroid?.stopSpeaking?.();
-        } catch (_) {}
         ttsPausedListen = false;
         resetHandsfreeQuietClock();
       } else if (synth?.speaking) {
@@ -1318,6 +1339,7 @@
   /** 手動停止朗讀（按鈕）；已取消語音打斷 */
   function stopSpeaking(reason = "已停止朗讀") {
     ttsPausedListen = false;
+    ttsActive = false;
     stopMimoAudio();
     try {
       window.XiaoYiAndroid?.stopSpeaking?.();
@@ -1369,10 +1391,14 @@
 
     notifyNativeAudioFocus(true);
 
+    ttsActive = true;
+    if (!micAnalyser) lastMicClass = "noise";
+
     let settled = false;
     const finish = () => {
       if (settled) return;
       settled = true;
+      ttsActive = false;
       window.__onNativeTtsDone = null;
       notifyNativeAudioFocus(false);
       if (shouldResume && wantListen) {
@@ -3546,12 +3572,7 @@
           els.micLevelFill.style.transform = `scaleX(${level})`;
         }
         if (els.micMeterHint) {
-          els.micMeterHint.textContent =
-            level < MIC_QUIET_LEVEL
-              ? "安靜"
-              : level < MIC_LOUD_LEVEL
-                ? "有聲音"
-                : "夠大聲";
+          els.micMeterHint.textContent = micClassLabel(classifyMicLevel(level));
         }
         tickHandsfreeVad(level);
         micMeterRaf = requestAnimationFrame(tick);
@@ -3568,15 +3589,15 @@
   }
 
   /**
-   * 桌面：可保持 getUserMedia 做降噪音量條。
-   * Android App／手機：只短暫請求權限後立刻釋放，留給 SpeechRecognition。
+   * 聽寫／喚醒：手機短暫授權後釋放麥克風給 SpeechRecognition。
+   * 對話模式：保持音量條，才能判斷安靜／雜訊／要聽的聲音，避免錄到自己的喇叭。
    */
   async function ensureOptimizedMic() {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error("瀏覽器不支援麥克風，請用 Chrome 開啟");
     }
 
-    if (isMobileOrTwa()) {
+    if (isMobileOrTwa() && listenMode !== "handsfree") {
       releaseOptimizedMic();
       const probe = await navigator.mediaDevices.getUserMedia({
         audio: {
