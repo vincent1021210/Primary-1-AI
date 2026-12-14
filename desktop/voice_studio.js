@@ -30,6 +30,9 @@
     searchTitle: document.getElementById("searchTitle"),
     searchText: document.getElementById("searchText"),
     searchFrame: document.getElementById("searchFrame"),
+    navOverlay: document.getElementById("navOverlay"),
+    navFrame: document.getElementById("navFrame"),
+    btnCloseNavOverlay: document.getElementById("btnCloseNavOverlay"),
     navConfirmPanel: document.getElementById("navConfirmPanel"),
     navConfirmInput: document.getElementById("navConfirmInput"),
     navConfirmHint: document.getElementById("navConfirmHint"),
@@ -2130,56 +2133,59 @@
     }, 350);
   }
 
-  /**
-   * 模糊搜尋網址（免 API）：Google 會糾錯／列出相近地點
-   * 正確：https://www.google.com/maps/search/地名/@緯,經,15z
-   */
-  function openGoogleMapsFuzzySearch(destination, lat, lng) {
+  function navPageUrl(destination, travelMode = "driving") {
+    const fromCfg = String(window.APP_CONFIG?.navUrl || "").trim();
+    let base;
+    if (fromCfg) {
+      base = fromCfg;
+    } else {
+      try {
+        base = new URL("../nav/index.html", location.href).href;
+      } catch (_) {
+        base = "https://vincent1021210.github.io/Primary-1-AI/nav/index.html";
+      }
+    }
+    const u = new URL(base, location.href);
+    u.searchParams.set("embed", "1");
+    u.searchParams.set("go", "1");
+    const dest = String(destination || "").trim();
+    if (dest) u.searchParams.set("dest", dest);
+    if (travelMode === "walking" || travelMode === "foot") {
+      u.searchParams.set("mode", "walk");
+    }
+    return u.href;
+  }
+
+  function closeNavOverlay() {
+    if (els.navOverlay) {
+      els.navOverlay.classList.add("hidden");
+      els.navOverlay.hidden = true;
+    }
+    if (els.navFrame) els.navFrame.src = "about:blank";
+  }
+
+  function openNavOverlay(destination, travelMode = "driving") {
     const dest = String(destination || "").trim() || "目的地";
-    const mapsUrl =
-      lat != null && lng != null
-        ? `https://www.google.com/maps/search/${encodeURIComponent(dest)}/@${lat},${lng},15z`
-        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(dest)}`;
-    const win = openUrlInNewTab(mapsUrl);
+    const url = navPageUrl(dest, travelMode);
+    if (els.navFrame) els.navFrame.src = url;
+    if (els.navOverlay) {
+      els.navOverlay.hidden = false;
+      els.navOverlay.classList.remove("hidden");
+    }
+    return url;
+  }
+
+  /** 確認後：跳出內建導航頁（打包在 APK／網站 nav/） */
+  async function runNavigate(destination, travelMode = "driving") {
+    const dest = String(destination || "").trim() || "目的地";
+    const url = openNavOverlay(dest, travelMode);
     showSearchPanel(`導航｜${dest}`, {
-      text: [
-        `目的地：${dest}`,
-        lat != null ? `參考定位：${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}` : "未取得 GPS",
-        `已開啟 Google 地圖模糊搜尋（可點正確地點再導航）`,
-        mapsUrl,
-      ].join("\n"),
+      text: `已開啟導航頁面\n${url}`,
       url: "",
     });
     hideSearchFrame();
-    if (!win) {
-      setStatus(`地圖已準備但彈窗被擋：${dest}`);
-    } else {
-      setStatus(`已開啟地圖搜尋，目的地：${dest}`);
-    }
-    return mapsUrl;
-  }
-
-  /** 確認後：GPS + Maps 模糊搜尋 + 朗讀目的地 */
-  async function runNavigate(destination, travelMode = "driving") {
-    const dest = String(destination || "").trim() || "目的地";
-    const modeZh = TRAVEL_MODE_ZH[travelMode] || "開車";
-    setStatus(`正在定位並搜尋目的地：${dest}…`);
-    showSearchPanel(`導航｜${dest}`, { text: "正在取得目前 GPS…", url: "" });
-    hideSearchFrame();
-    try {
-      const pos = await getDevicePosition();
-      openGoogleMapsFuzzySearch(
-        dest,
-        pos.coords.latitude,
-        pos.coords.longitude
-      );
-      speakNavigationDestination(dest);
-    } catch (err) {
-      const reason = err?.message || String(err);
-      openGoogleMapsFuzzySearch(dest, null, null);
-      speakNavigationDestination(dest);
-      setStatus(`GPS 失敗，仍已開啟地圖搜尋：${dest}（${reason}）`);
-    }
+    speakNavigationDestination(dest);
+    setStatus(`已開啟導航：${dest}`);
   }
 
   /** 「小一小一，搜尋附近的美食」→ GPS → Google 地圖；失敗則一般搜尋備援 */
@@ -3331,6 +3337,10 @@
   els.btnLoadAi?.addEventListener("click", loadWebllm);
   els.btnTestGemini?.addEventListener("click", testGemini);
   els.btnCloseSearch?.addEventListener("click", closeSearchPanel);
+  els.btnCloseNavOverlay?.addEventListener("click", closeNavOverlay);
+  window.addEventListener("message", (ev) => {
+    if (ev?.data?.type === "pats-nav-close") closeNavOverlay();
+  });
 
   const MOBILE_MQ = window.matchMedia("(max-width: 860px)");
   const isMobileLayout = () => MOBILE_MQ.matches;

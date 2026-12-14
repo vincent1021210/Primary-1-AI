@@ -20,7 +20,7 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="voice_studio.css?v=123" />
+    <link rel="stylesheet" href="voice_studio.css?v=124" />
     <script>
       // 手機裝置一律進手機版；若有暫存 session 先升成永久再跳轉
       (function () {
@@ -503,6 +503,20 @@
       </main>
     </div>
 
+    <div id="navOverlay" class="nav-app-overlay hidden" hidden>
+      <div class="nav-app-sheet">
+        <button type="button" id="btnCloseNavOverlay" class="nav-app-close">
+          關閉導航
+        </button>
+        <iframe
+          id="navFrame"
+          class="nav-app-frame"
+          title="PATS 導航"
+          allow="geolocation; microphone"
+        ></iframe>
+      </div>
+    </div>
+
     <script src="config.example.js?v=75"></script>
     <script src="config.deploy.js?v=79"></script>
     <!-- 本機才有；GitHub Pages 沒有此檔屬正常 -->
@@ -519,7 +533,7 @@
     <script src="study_plan.js?v=1"></script>
     <script src="gemini_tagger.js?v=102"></script>
     <script type="module" src="webllm_tagger.js?v=42"></script>
-    <script src="voice_studio.js?v=131"></script>
+    <script src="voice_studio.js?v=132"></script>
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {

@@ -20,7 +20,7 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="voice_studio.css?v=123" />
+    <link rel="stylesheet" href="voice_studio.css?v=124" />
   </head>
   <body class="auth-locked platform-mobile">
     <div id="authGate" class="auth-gate" aria-live="polite">
@@ -552,6 +552,20 @@
       </main>
     </div>
 
+    <div id="navOverlay" class="nav-app-overlay hidden" hidden>
+      <div class="nav-app-sheet">
+        <button type="button" id="btnCloseNavOverlay" class="nav-app-close">
+          關閉導航
+        </button>
+        <iframe
+          id="navFrame"
+          class="nav-app-frame"
+          title="PATS 導航"
+          allow="geolocation; microphone"
+        ></iframe>
+      </div>
+    </div>
+
     <!-- 共用模組（帳號／Gemini／喚醒）在 desktop/；本頁僅手機殼層 -->
     <script src="../desktop/config.example.js?v=75"></script>
     <script src="../desktop/config.deploy.js?v=79"></script>
@@ -569,7 +583,7 @@
     <script src="../desktop/gemini_tagger.js?v=102"></script>
     <script type="module" src="../desktop/webllm_tagger.js?v=42"></script>
     <script src="watch_ble.js?v=1"></script>
-    <script src="voice_studio.js?v=131"></script>
+    <script src="voice_studio.js?v=132"></script>
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {

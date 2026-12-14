@@ -1,5 +1,5 @@
 /* 小一 PWA Service Worker — 基本離線殼層快取 */
-const CACHE = "xiao-yi-v32-instant-tts";
+const CACHE = "xiao-yi-v33-pats-nav";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -21,6 +21,10 @@ const PRECACHE = [
   "./desktop/study_plan.js",
   "./desktop/config.example.js",
   "./desktop/config.deploy.js",
+  "./nav/index.html",
+  "./nav/app.js",
+  "./nav/styles.css",
+  "./nav/config.js",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
 ];

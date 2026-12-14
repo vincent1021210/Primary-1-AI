@@ -23,6 +23,8 @@ window.APP_CONFIG = Object.assign(window.APP_CONFIG || {}, {
   studyPlanUrl: "http://127.0.0.1:8766/",
   /** 獨立免費音樂播放器（沒有歌名時開啟） */
   musicUrl: "https://vincent1021210.github.io/Primary-1-AI/music/",
+  /** 內建導航頁（空字串＝相對路徑 ../nav/，APK 一併打包） */
+  navUrl: "",
   requireLogin: true,
   autoRestoreLogin: false,
 });
