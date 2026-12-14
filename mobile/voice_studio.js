@@ -1007,22 +1007,65 @@
     return Boolean(mimoPlayer && !mimoPlayer.paused && !mimoPlayer.ended);
   }
 
+  async function startBargeVad_() {
+    ttsActive = true;
+    lastMicClass = "noise";
+    bargeLoudSince = 0;
+    if (!navigator.mediaDevices?.getUserMedia) return;
+    try {
+      if (micStream && micStream.active) {
+        startVolumeMeter(micStream);
+        return;
+      }
+      releaseOptimizedMic();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      if (!ttsActive) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      micStream = stream;
+      startVolumeMeter(micStream);
+      if (els.micMeterHint) {
+        els.micMeterHint.textContent = micClassLabel(lastMicClass);
+      }
+    } catch (_) {
+      lastMicClass = "noise";
+    }
+  }
+
+  function stopBargeVad_() {
+    ttsActive = false;
+    bargeLoudSince = 0;
+    lastMicClass = "quiet";
+    releaseOptimizedMic();
+  }
+
   function bargeInTts() {
     if (!isHandsfree()) return false;
     const webSpeaking = Boolean(synth?.speaking);
     const mimo = isMimoPlaying();
+    const was = ttsActive || webSpeaking || mimo;
     try {
       window.XiaoYiAndroid?.stopSpeaking?.();
     } catch (_) {}
     stopMimoAudio();
-    if (!webSpeaking && !mimo) return false;
     try {
       synth.cancel();
     } catch (_) {}
+    stopBargeVad_();
     ttsPausedListen = false;
     resetHandsfreeQuietClock();
     bargeLoudSince = 0;
-    return true;
+    if (was && wantListen) {
+      startListen("handsfree", true);
+    }
+    return was;
   }
 
   function showHandsfreeCountdown(remainSec) {
@@ -1374,11 +1417,8 @@
       return;
     }
 
-    // 有音量條（桌面）才邊講邊聽以便打斷。手機必須把麥克風讓給 SpeechRecognition。
-    const keepListenDuringTts =
-      isHandsfree() && wantListen && Boolean(micAnalyser);
-    const shouldResume = wantListen && !keepListenDuringTts;
-    if (keepListenDuringTts) {
+    const shouldResume = wantListen;
+    if (isHandsfree() && wantListen) {
       clearSpeechPuzzle();
       resetHandsfreeQuietClock();
     }
@@ -1393,7 +1433,10 @@
     notifyNativeAudioFocus(true);
 
     ttsActive = true;
-    if (!micAnalyser) lastMicClass = "noise";
+    lastMicClass = "noise";
+    if (isHandsfree() && wantListen) {
+      startBargeVad_();
+    }
 
     let settled = false;
     const finish = () => {
@@ -1402,6 +1445,7 @@
       ttsActive = false;
       window.__onNativeTtsDone = null;
       notifyNativeAudioFocus(false);
+      stopBargeVad_();
       if (shouldResume && wantListen) {
         ttsPausedListen = false;
         startListen(listenMode, true);
@@ -3778,6 +3822,7 @@
     handsfreeSending = false;
     listenStartSeq += 1;
     ttsPausedListen = false;
+    stopBargeVad_();
     clearSpeechPuzzle();
     clearPendingWokeWait();
     WakeWord.sleep(wakeSession);
