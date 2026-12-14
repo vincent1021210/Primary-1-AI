@@ -2,6 +2,7 @@ desktop/config.local.js
 desktop/config.local.json
 desktop/_probe_gemini.py
 .env
+runners/windows-deepseek/key.txt
 *.pem
 **/__pycache__/
 .cursor/

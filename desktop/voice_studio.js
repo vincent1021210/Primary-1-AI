@@ -122,12 +122,14 @@
   });
   /** 防止 stop()/onend 互相觸發造成 aborted 重啟迴圈 */
   let listenGeneration = 0;
+  let listenStartSeq = 0;
   let ignoreEndOnce = false;
   let ttsPausedListen = false;
   /** 手機 Web Speech 切段拼圖：最終句快取 + 靜音計時 */
   let finalTranscriptCache = "";
   let lastInterimTranscript = "";
   let silenceTimer = null;
+  let mimoPlayer = null;
   let pendingWokeWaitTimer = null;
   /** 小一說完後可直接續說的時間 */
   const FOLLOW_UP_MS_DESKTOP = 8000;
@@ -840,9 +842,65 @@
     lastHandsfreeCountdown = -1;
   }
 
+  function stopMimoAudio() {
+    if (!mimoPlayer) return;
+    try {
+      mimoPlayer.onended = null;
+      mimoPlayer.onerror = null;
+      mimoPlayer.pause();
+      const src = mimoPlayer.getAttribute("src") || "";
+      if (src.indexOf("blob:") === 0) {
+        try {
+          URL.revokeObjectURL(src);
+        } catch (_) {}
+      }
+      mimoPlayer.removeAttribute("src");
+      mimoPlayer.load();
+    } catch (_) {}
+    mimoPlayer = null;
+  }
+
+  function playMimoB64_(b64, mime, onEnded, onFail) {
+    stopMimoAudio();
+    let url = "";
+    try {
+      const binary = atob(String(b64 || ""));
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      const blob = new Blob([bytes], { type: mime || "audio/mpeg" });
+      url = URL.createObjectURL(blob);
+    } catch (e) {
+      onFail(e);
+      return Promise.reject(e);
+    }
+    const player = new Audio();
+    mimoPlayer = player;
+    player.src = url;
+    player.onended = () => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch (_) {}
+      onEnded();
+    };
+    player.onerror = () => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch (_) {}
+      stopMimoAudio();
+      onFail(new Error("音訊播放失敗"));
+    };
+    return player.play();
+  }
+
+  function isMimoPlaying() {
+    return Boolean(mimoPlayer && !mimoPlayer.paused && !mimoPlayer.ended);
+  }
+
   function bargeInTts() {
     if (!isHandsfree()) return false;
-    if (!synth?.speaking) return false;
+    const mimo = isMimoPlaying();
+    if (!synth?.speaking && !mimo) return false;
+    stopMimoAudio();
     try {
       synth.cancel();
     } catch (_) {}
@@ -866,7 +924,7 @@
       bargeLoudSince = 0;
       return;
     }
-    if (synth?.speaking) {
+    if (synth?.speaking || isMimoPlaying()) {
       resetHandsfreeQuietClock();
       if (level >= MIC_LOUD_LEVEL) {
         if (!bargeLoudSince) bargeLoudSince = Date.now();
@@ -1155,6 +1213,7 @@
   /** 手動停止朗讀（按鈕）；已取消語音打斷 */
   function stopSpeaking(reason = "已停止朗讀") {
     ttsPausedListen = false;
+    stopMimoAudio();
     try {
       synth.cancel();
     } catch (_) {}
@@ -1253,17 +1312,51 @@
       }
     };
 
-    // Android Chrome 語音引擎常需等 voiceschanged
-    if (!synth.getVoices?.().length) {
-      const onVoices = () => {
-        synth.removeEventListener("voiceschanged", onVoices);
+    const startSystemTts = () => {
+      if (!synth.getVoices?.().length) {
+        const onVoices = () => {
+          synth.removeEventListener("voiceschanged", onVoices);
+          startUtter();
+        };
+        synth.addEventListener("voiceschanged", onVoices);
+        setTimeout(startUtter, 350);
+      } else {
         startUtter();
-      };
-      synth.addEventListener("voiceschanged", onVoices);
-      setTimeout(startUtter, 350);
-    } else {
-      startUtter();
-    }
+      }
+    };
+
+    (async () => {
+      try {
+        const auth = window.XiaoYiAuth;
+        const session = auth?.loadSession?.();
+        if (auth?.api && session?.token && session.backend !== "local") {
+          setBadge("speaking", "MiMo 朗讀中");
+          setStatus("正在用 MiMo 冰糖朗讀…");
+          const data = await auth.api("mimoTts", {
+            token: session.token,
+            text: content,
+          });
+          const b64 = String(data?.data || "");
+          if (b64) {
+            await playMimoB64_(
+              b64,
+              String(data.mimeType || "audio/mpeg"),
+              finish,
+              (err) => {
+                setStatus(`MiMo 播放失敗，改用系統語音：${err?.message || err}`);
+                startSystemTts();
+              }
+            );
+            return;
+          }
+        } else {
+          setStatus("尚未登入雲端帳號，改用系統語音");
+        }
+      } catch (err) {
+        setStatus(`MiMo 朗讀未成功，改用系統語音：${err?.message || err}`);
+      }
+      startSystemTts();
+    })();
   }
 
   function closeSearchPanel() {
@@ -2969,13 +3062,18 @@
     }
     listenMode = mode;
     wantListen = true;
+    const startSeq = ++listenStartSeq;
     if (!isRestart) AutoTag.resetSession(tagState);
 
     try {
       await ensureOptimizedMic();
     } catch (err) {
-      wantListen = false;
+      if (startSeq === listenStartSeq) wantListen = false;
       setStatus(`無法優化／開啟麥克風：${err?.message || err}`);
+      updateListenButtons();
+      return;
+    }
+    if (startSeq !== listenStartSeq || !wantListen) {
       updateListenButtons();
       return;
     }
@@ -3010,8 +3108,31 @@
     }
   }
 
+  function endedListenStatus_(mode) {
+    if (mode === "wake") return "喚醒監聽已結束";
+    if (mode === "handsfree") return "對話模式已結束";
+    return "聽寫已結束";
+  }
+
+  function isListenActive(mode) {
+    return listenMode === mode && (wantListen || listening);
+  }
+
+  function toggleListen(mode) {
+    if (isListenActive(mode)) {
+      stopListen();
+      return;
+    }
+    startListen(mode);
+  }
+
   function stopListen() {
+    const wasMode = listenMode;
+    const wasOn = wantListen || listening;
     wantListen = false;
+    listening = false;
+    handsfreeSending = false;
+    listenStartSeq += 1;
     ttsPausedListen = false;
     clearSpeechPuzzle();
     clearPendingWokeWait();
@@ -3030,6 +3151,8 @@
     releaseOptimizedMic();
     updateListenButtons();
     setWakeUi("idle");
+    setBadge("", "就緒");
+    if (wasOn) setStatus(endedListenStatus_(wasMode));
   }
 
   /** 打字對話時停止喚醒監聽，避免搶麥／誤觸 */
@@ -3099,8 +3222,7 @@
       setStatus("語音助理已關閉，請到設定開啟");
       return;
     }
-    if (wantListen && listenMode === "wake") stopListen();
-    else startListen("wake");
+    toggleListen("wake");
   });
 
   els.btnHandsfree?.addEventListener("click", () => {
@@ -3108,8 +3230,7 @@
       setStatus("語音助理已關閉，請到設定開啟");
       return;
     }
-    if (wantListen && listenMode === "handsfree") stopListen();
-    else startListen("handsfree");
+    toggleListen("handsfree");
   });
 
   els.btnListen.addEventListener("click", () => {
@@ -3117,8 +3238,7 @@
       setStatus("語音助理已關閉，請到設定開啟");
       return;
     }
-    if (wantListen && listenMode === "dictation") stopListen();
-    else startListen("dictation");
+    toggleListen("dictation");
   });
 
   els.voiceAssistantToggle?.addEventListener("change", () => {

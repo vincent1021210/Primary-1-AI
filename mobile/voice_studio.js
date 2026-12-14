@@ -135,12 +135,15 @@
   });
   /** 防止 stop()/onend 互相觸發造成 aborted 重啟迴圈 */
   let listenGeneration = 0;
+  /** 取消進行中的 startListen（await 麥克風時按停止） */
+  let listenStartSeq = 0;
   let ignoreEndOnce = false;
   let ttsPausedListen = false;
   /** 手機 Web Speech 切段拼圖：最終句快取 + 靜音計時 */
   let finalTranscriptCache = "";
   let lastInterimTranscript = "";
   let silenceTimer = null;
+  let mimoPlayer = null;
   let pendingWokeWaitTimer = null;
   /** 小一說完後可直接續說的時間 */
   const FOLLOW_UP_MS_DESKTOP = 8000;
@@ -930,13 +933,69 @@
     lastHandsfreeCountdown = -1;
   }
 
+  function stopMimoAudio() {
+    if (!mimoPlayer) return;
+    try {
+      mimoPlayer.onended = null;
+      mimoPlayer.onerror = null;
+      mimoPlayer.pause();
+      const src = mimoPlayer.getAttribute("src") || "";
+      if (src.indexOf("blob:") === 0) {
+        try {
+          URL.revokeObjectURL(src);
+        } catch (_) {}
+      }
+      mimoPlayer.removeAttribute("src");
+      mimoPlayer.load();
+    } catch (_) {}
+    mimoPlayer = null;
+  }
+
+  function playMimoB64_(b64, mime, onEnded, onFail) {
+    stopMimoAudio();
+    let url = "";
+    try {
+      const binary = atob(String(b64 || ""));
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      const blob = new Blob([bytes], { type: mime || "audio/mpeg" });
+      url = URL.createObjectURL(blob);
+    } catch (e) {
+      onFail(e);
+      return Promise.reject(e);
+    }
+    const player = new Audio();
+    mimoPlayer = player;
+    player.src = url;
+    player.onended = () => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch (_) {}
+      onEnded();
+    };
+    player.onerror = () => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch (_) {}
+      stopMimoAudio();
+      onFail(new Error("音訊播放失敗"));
+    };
+    return player.play();
+  }
+
+  function isMimoPlaying() {
+    return Boolean(mimoPlayer && !mimoPlayer.paused && !mimoPlayer.ended);
+  }
+
   function bargeInTts() {
     if (!isHandsfree()) return false;
     const webSpeaking = Boolean(synth?.speaking);
+    const mimo = isMimoPlaying();
     try {
       window.XiaoYiAndroid?.stopSpeaking?.();
     } catch (_) {}
-    if (!webSpeaking) return false;
+    stopMimoAudio();
+    if (!webSpeaking && !mimo) return false;
     try {
       synth.cancel();
     } catch (_) {}
@@ -960,7 +1019,7 @@
       bargeLoudSince = 0;
       return;
     }
-    if (synth?.speaking) {
+    if (synth?.speaking || isMimoPlaying()) {
       resetHandsfreeQuietClock();
       if (level >= MIC_LOUD_LEVEL) {
         if (!bargeLoudSince) bargeLoudSince = Date.now();
@@ -1259,6 +1318,7 @@
   /** 手動停止朗讀（按鈕）；已取消語音打斷 */
   function stopSpeaking(reason = "已停止朗讀") {
     ttsPausedListen = false;
+    stopMimoAudio();
     try {
       window.XiaoYiAndroid?.stopSpeaking?.();
     } catch (_) {}
@@ -1333,70 +1393,100 @@
       }
     };
 
-    // Android 原生殼優先系統 TextToSpeech（WebView 常無 speechSynthesis）
-    const useNativeTts = Boolean(window.XiaoYiAndroid?.speak);
-    if (useNativeTts) {
-      setBadge("speaking", "朗讀中");
-      window.__onNativeTtsDone = finish;
-      try {
-        window.XiaoYiAndroid.speak(content);
-      } catch (_) {
+    const startNativeOrSystemTts = () => {
+      const useNativeTts = Boolean(window.XiaoYiAndroid?.speak);
+      if (useNativeTts) {
+        setBadge("speaking", "朗讀中");
+        window.__onNativeTtsDone = finish;
+        try {
+          window.XiaoYiAndroid.speak(content);
+        } catch (_) {
+          finish();
+          return;
+        }
+        setTimeout(() => {
+          if (!settled) finish();
+        }, Math.min(20000, 2000 + content.length * 180));
+        return;
+      }
+      if (!synth) {
+        setStatus(content);
         finish();
         return;
       }
-      setTimeout(() => {
-        if (!settled) finish();
-      }, Math.min(20000, 2000 + content.length * 180));
-      return;
-    }
-
-    if (!synth) {
-      // 無 TTS：至少顯示文字，絕不丟例外（避免誤觸「收到」備援）
-      setStatus(content);
-      finish();
-      return;
-    }
-
-    const startUtter = () => {
-      try {
-        synth.cancel();
-      } catch (_) {}
-      try {
-        const utter = new SpeechSynthesisUtterance(content);
-        utter.lang = els.lang.value || "zh-TW";
-        utter.rate = Math.min(2, Math.max(0.5, Number(els.rate.value) || 1));
-        const voice = pickVoice(utter.lang);
-        if (voice) {
-          utter.voice = voice;
-          if (voice.lang) utter.lang = voice.lang;
+      const startUtter = () => {
+        try {
+          synth.cancel();
+        } catch (_) {}
+        try {
+          const utter = new SpeechSynthesisUtterance(content);
+          utter.lang = els.lang.value || "zh-TW";
+          utter.rate = Math.min(2, Math.max(0.5, Number(els.rate.value) || 1));
+          const voice = pickVoice(utter.lang);
+          if (voice) {
+            utter.voice = voice;
+            if (voice.lang) utter.lang = voice.lang;
+          }
+          utter.onstart = () => {
+            setBadge("speaking", "朗讀中");
+            notifyNativeAudioFocus(true);
+          };
+          utter.onend = finish;
+          utter.onerror = finish;
+          synth.speak(utter);
+        } catch (_) {
+          finish();
         }
-        utter.onstart = () => {
-          setBadge("speaking", "朗讀中");
-          notifyNativeAudioFocus(true);
+        if (isMobileOrTwa()) {
+          setTimeout(() => {
+            if (!settled && !synth?.speaking) finish();
+          }, 12000);
+        }
+      };
+      if (!synth.getVoices?.()?.length) {
+        const onVoices = () => {
+          synth.removeEventListener?.("voiceschanged", onVoices);
+          startUtter();
         };
-        utter.onend = finish;
-        utter.onerror = finish;
-        synth.speak(utter);
-      } catch (_) {
-        finish();
-      }
-      if (isMobileOrTwa()) {
-        setTimeout(() => {
-          if (!settled && !synth?.speaking) finish();
-        }, 12000);
+        synth.addEventListener?.("voiceschanged", onVoices);
+        setTimeout(startUtter, 350);
+      } else {
+        startUtter();
       }
     };
 
-    if (!synth.getVoices?.()?.length) {
-      const onVoices = () => {
-        synth.removeEventListener?.("voiceschanged", onVoices);
-        startUtter();
-      };
-      synth.addEventListener?.("voiceschanged", onVoices);
-      setTimeout(startUtter, 350);
-    } else {
-      startUtter();
-    }
+    (async () => {
+      try {
+        const auth = window.XiaoYiAuth;
+        const session = auth?.loadSession?.();
+        if (auth?.api && session?.token && session.backend !== "local") {
+          setBadge("speaking", "MiMo 朗讀中");
+          setStatus("正在用 MiMo 冰糖朗讀…");
+          const data = await auth.api("mimoTts", {
+            token: session.token,
+            text: content,
+          });
+          const b64 = String(data?.data || "");
+          if (b64) {
+            await playMimoB64_(
+              b64,
+              String(data.mimeType || "audio/mpeg"),
+              finish,
+              (err) => {
+                setStatus(`MiMo 播放失敗，改用系統語音：${err?.message || err}`);
+                startNativeOrSystemTts();
+              }
+            );
+            return;
+          }
+        } else {
+          setStatus("尚未登入雲端帳號，改用系統語音");
+        }
+      } catch (err) {
+        setStatus(`MiMo 朗讀未成功，改用系統語音：${err?.message || err}`);
+      }
+      startNativeOrSystemTts();
+    })();
   }
 
   function closeSearchPanel() {
@@ -3565,13 +3655,18 @@
     }
     listenMode = mode;
     wantListen = true;
+    const startSeq = ++listenStartSeq;
     if (!isRestart) AutoTag.resetSession(tagState);
 
     try {
       await ensureOptimizedMic();
     } catch (err) {
-      wantListen = false;
+      if (startSeq === listenStartSeq) wantListen = false;
       setStatus(`無法優化／開啟麥克風：${err?.message || err}`);
+      updateListenButtons();
+      return;
+    }
+    if (startSeq !== listenStartSeq || !wantListen) {
       updateListenButtons();
       return;
     }
@@ -3579,11 +3674,19 @@
     // 喚醒／對話：鎖定螢幕常亮，避免 Android 休眠切斷麥克風
     if (mode === "wake" || mode === "handsfree") {
       const locked = await requestScreenWakeLock();
+      if (startSeq !== listenStartSeq || !wantListen) {
+        updateListenButtons();
+        return;
+      }
       if (!isRestart && !locked) {
         setStatus("無法鎖定螢幕常亮，請保持畫面開啟並勿鎖屏");
       }
     } else {
       await releaseScreenWakeLock();
+      if (startSeq !== listenStartSeq || !wantListen) {
+        updateListenButtons();
+        return;
+      }
     }
 
     // 先清除再綁定：銷毀舊辨識器，避免後台重進造成雙重監聽
@@ -3627,8 +3730,31 @@
     }
   }
 
+  function endedListenStatus_(mode) {
+    if (mode === "wake") return "喚醒監聽已結束";
+    if (mode === "handsfree") return "對話模式已結束";
+    return "聽寫已結束";
+  }
+
+  function isListenActive(mode) {
+    return listenMode === mode && (wantListen || listening);
+  }
+
+  function toggleListen(mode) {
+    if (isListenActive(mode)) {
+      stopListen();
+      return;
+    }
+    startListen(mode);
+  }
+
   function stopListen() {
+    const wasMode = listenMode;
+    const wasOn = wantListen || listening;
     wantListen = false;
+    listening = false;
+    handsfreeSending = false;
+    listenStartSeq += 1;
     ttsPausedListen = false;
     clearSpeechPuzzle();
     clearPendingWokeWait();
@@ -3661,6 +3787,8 @@
     releaseOptimizedMic();
     updateListenButtons();
     setWakeUi("idle");
+    setBadge("", "就緒");
+    if (wasOn) setStatus(endedListenStatus_(wasMode));
   }
 
   /** 打字對話時停止喚醒監聽，避免搶麥／誤觸 */
@@ -3729,8 +3857,7 @@
     if (geminiRecording) {
       stopGeminiVoiceRecord();
     }
-    if (wantListen && listenMode === "handsfree") stopListen();
-    else startListen("handsfree");
+    toggleListen("handsfree");
   });
 
   els.btnWake.addEventListener("click", () => {
@@ -3746,8 +3873,7 @@
       });
       return;
     }
-    if (wantListen && listenMode === "wake") stopListen();
-    else startListen("wake");
+    toggleListen("wake");
   });
 
   // 回到前景時：若仍在喚醒監聽，重新申請螢幕常亮（系統可能已釋放）
@@ -3759,8 +3885,7 @@
   });
 
   els.btnListen.addEventListener("click", () => {
-    if (wantListen && listenMode === "dictation") stopListen();
-    else startListen("dictation");
+    toggleListen("dictation");
   });
 
   els.voiceAssistantToggle?.addEventListener("click", (e) => {

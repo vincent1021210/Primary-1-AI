@@ -1,15 +1,18 @@
 /**
  * 小一 AI 語音助理 — Apps Script 帳號資料庫
- * 註冊：Gmail + 郵件驗證碼；密碼至少 8 碼
+ * 帳號讀寫 PATS「users」工作表（HMAC-SHA256 × 1200）；工作階段仍用小一 Sessions。
  *
  * 部署步驟見同資料夾 README.md
  */
 
-var SPREADSHEET_NAME = "小一助理帳號庫";
+/** 帳號庫固定用這份試算表，不讀以前自動建立的「小一助理帳號庫」。 */
+var SPREADSHEET_ID = "1cHhqvKvKqCor-6u_gN4f9GHcZGQYK5tIMtQLr_qFgQw";
 var TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 天
 var CODE_TTL_MS = 10 * 60 * 1000; // 驗證碼 10 分鐘
 var CODE_COOLDOWN_MS = 60 * 1000; // 重寄間隔 60 秒
 var MIN_PASSWORD_LEN = 8;
+var PASSWORD_ITERATIONS = 1200; // 與 PATS Auth.gs 相同
+var PATS_USERS_SHEET = "users";
 
 function readGeminiApiKey_() {
   var props = PropertiesService.getScriptProperties();
@@ -23,13 +26,96 @@ function readGeminiApiKey_() {
   return "";
 }
 
+function readDeepseekApiKey_() {
+  var props = PropertiesService.getScriptProperties();
+  var names = ["DEEPSEEK_API_KEY", "DEEPSEEKAPI_KEY"];
+  for (var i = 0; i < names.length; i++) {
+    var raw = String(props.getProperty(names[i]) || "").trim();
+    if (raw) {
+      return raw.replace(/^["']+|["']+$/g, "").trim();
+    }
+  }
+  return "";
+}
+
+function readMimoApiKey_() {
+  var props = PropertiesService.getScriptProperties();
+  var names = ["MIMO_API_KEY", "MIMOAPI_KEY"];
+  for (var i = 0; i < names.length; i++) {
+    var raw = String(props.getProperty(names[i]) || "").trim();
+    if (raw) {
+      return raw.replace(/^["']+|["']+$/g, "").trim();
+    }
+  }
+  return "";
+}
+
+function llmBackend_() {
+  return String(
+    PropertiesService.getScriptProperties().getProperty("LLM_BACKEND") || ""
+  )
+    .trim()
+    .toLowerCase();
+}
+
+function randomAccountPassword_() {
+  var chars = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  var out = "";
+  for (var i = 0; i < 12; i++) {
+    out += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return out;
+}
+
+/** 一次性：為指定 Gmail 寫入 PATS 雜湊密碼（明文只回傳、不寫進表）。 */
+function provisionPasswordAccount_(email) {
+  email = normalizeAccount_(email);
+  if (!isGmail_(email)) {
+    return { ok: false, error: "帳號必須是 Gmail" };
+  }
+  var password = randomAccountPassword_();
+  var salt = newSalt_();
+  var hash = hashPassword_(password, salt);
+  var user = findUserRow_(email);
+  var created = false;
+  if (user) {
+    var sheet = usersSheet_();
+    sheet.getRange(user.row, user.cols.passwordHash).setValue(hash);
+    sheet.getRange(user.row, user.cols.passwordSalt).setValue(salt);
+    if (String(user.status || "").toLowerCase() === "disabled") {
+      return { ok: false, error: "此帳號已停用" };
+    }
+  } else {
+    appendPatsUser_({
+      email: email,
+      username: uniqueUsername_(email.split("@")[0]),
+      displayName: email.split("@")[0],
+      passwordHash: hash,
+      passwordSalt: salt,
+      provider: "password",
+    });
+    created = true;
+  }
+  return {
+    ok: true,
+    created: created,
+    email: email,
+    password: password,
+    hasPassword: true,
+    note: "請立刻存進密碼管理器。試算表只有雜湊。",
+  };
+}
+
 function doGet(e) {
   return jsonOut_({
     ok: true,
     service: "xiao-yi-auth",
     hasGeminiKey: Boolean(readGeminiApiKey_()),
+    hasDeepseekKey: Boolean(readDeepseekApiKey_()),
+    hasMimoKey: Boolean(readMimoApiKey_()),
+    llmBackend: llmBackend_() || "gemini",
     hint:
-      "POST：sendRegisterCode|register|login|googleLogin|getSecurityQuestion|resetPassword|logout|me|appendHistory|listHistory|geminiAssist|youtubeSearch",
+      "POST：sendRegisterCode|register|login|googleLogin|getSecurityQuestion|resetPassword|logout|me|appendHistory|listHistory|geminiAssist|youtubeSearch|mimoTts",
   });
 }
 
@@ -37,8 +123,8 @@ function doGet(e) {
 var GOOGLE_ONLY_SECURITY_QUESTION = "（Google 登入｜無法用安全問題重設）";
 
 function isGoogleOnlyAccount_(user) {
-  var q = String((user && user.securityQuestion) || "");
-  return q.indexOf("Google 登入") >= 0;
+  if (!user) return false;
+  return !String(user.passwordHash || "").trim();
 }
 
 function doPost(e) {
@@ -78,6 +164,9 @@ function doPost(e) {
     if (action === "youtubesearch" || action === "youtube_search") {
       return jsonOut_(youtubeSearch_(body));
     }
+    if (action === "mimotts" || action === "mimo_tts") {
+      return jsonOut_(mimoTts_(body));
+    }
 
     return jsonOut_({ ok: false, error: "未知 action" });
   } catch (err) {
@@ -95,43 +184,14 @@ function jsonOut_(obj) {
 }
 
 function getSpreadsheet_() {
-  var props = PropertiesService.getScriptProperties();
-  var id = props.getProperty("SPREADSHEET_ID");
-  if (id) {
-    try {
-      return SpreadsheetApp.openById(id);
-    } catch (e) {
-      /* 重建 */
-    }
-  }
-  var ss = SpreadsheetApp.create(SPREADSHEET_NAME);
-  props.setProperty("SPREADSHEET_ID", ss.getId());
+  var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
   ensureSheets_(ss);
   return ss;
 }
 
 function ensureSheets_(ss) {
-  var keep = { Users: 1, Sessions: 1, History: 1, Pending: 1 };
-  var users = ss.getSheetByName("Users") || ss.insertSheet("Users");
-  if (users.getLastRow() === 0) {
-    users.appendRow([
-      "account",
-      "displayName",
-      "salt",
-      "passwordHash",
-      "createdAt",
-      "securityQuestion",
-      "answerHash",
-    ]);
-  } else {
-    // 舊表升級：補安全問題欄
-    var uh = users.getRange(1, 1, 1, Math.max(7, users.getLastColumn())).getValues()[0];
-    if (String(uh[5] || "") !== "securityQuestion") {
-      users.getRange(1, 6).setValue("securityQuestion");
-    }
-    if (String(uh[6] || "") !== "answerHash") {
-      users.getRange(1, 7).setValue("answerHash");
-    }
+  if (!ss.getSheetByName(PATS_USERS_SHEET)) {
+    throw new Error("找不到 PATS users 工作表，請確認試算表 ID 與分頁名稱");
   }
   var sessions = ss.getSheetByName("Sessions") || ss.insertSheet("Sessions");
   if (sessions.getLastRow() === 0) {
@@ -163,17 +223,16 @@ function ensureSheets_(ss) {
       pending.getRange(1, 9).setValue("answerHash");
     }
   }
-  var sheets = ss.getSheets();
-  for (var i = sheets.length - 1; i >= 0; i--) {
-    var n = sheets[i].getName();
-    if (!keep[n]) ss.deleteSheet(sheets[i]);
-  }
 }
 
 function usersSheet_() {
   var ss = getSpreadsheet_();
   ensureSheets_(ss);
-  return ss.getSheetByName("Users");
+  var sheet = ss.getSheetByName(PATS_USERS_SHEET);
+  if (!sheet) {
+    throw new Error("找不到 PATS users 工作表");
+  }
+  return sheet;
 }
 
 function sessionsSheet_() {
@@ -205,13 +264,112 @@ function isGmail_(account) {
 }
 
 function hashPassword_(password, salt) {
-  var raw = String(password || "") + "::" + String(salt || "");
-  var bytes = Utilities.computeDigest(
-    Utilities.DigestAlgorithm.SHA_256,
-    raw,
-    Utilities.Charset.UTF_8
+  var digest = String(password) + "::" + salt;
+  for (var i = 0; i < PASSWORD_ITERATIONS; i++) {
+    digest = Utilities.base64Encode(
+      Utilities.computeHmacSha256Signature(digest, salt)
+    );
+  }
+  return digest;
+}
+
+function newSalt_() {
+  return Utilities.base64Encode(Utilities.getUuid() + Utilities.getUuid());
+}
+
+function newPatsId_() {
+  return Utilities.getUuid().replace(/-/g, "").slice(0, 20);
+}
+
+function safeEqual_(a, b) {
+  a = String(a);
+  b = String(b);
+  if (a.length !== b.length) return false;
+  var diff = 0;
+  for (var i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function headerIndexMap_(headers) {
+  var map = {};
+  for (var i = 0; i < headers.length; i++) {
+    var key = String(headers[i] || "").trim();
+    if (key) map[key] = i;
+  }
+  return map;
+}
+
+function parseUserSettings_(raw) {
+  if (!raw) return {};
+  if (typeof raw === "object") return raw;
+  try {
+    return JSON.parse(String(raw)) || {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function usernameTaken_(name) {
+  name = String(name || "")
+    .trim()
+    .toLowerCase();
+  if (!name) return false;
+  var sheet = usersSheet_();
+  var data = sheet.getDataRange().getValues();
+  if (data.length < 2) return false;
+  var h = headerIndexMap_(data[0]);
+  var iUser = h.username != null ? h.username : 2;
+  for (var i = 1; i < data.length; i++) {
+    if (String(data[i][iUser] || "").toLowerCase() === name) return true;
+  }
+  return false;
+}
+
+function uniqueUsername_(base) {
+  var seed =
+    String(base || "user")
+      .replace(/[^a-zA-Z0-9._-]/g, "")
+      .toLowerCase() || "user";
+  var candidate = seed;
+  var suffix = 1;
+  while (usernameTaken_(candidate)) {
+    suffix++;
+    candidate = seed + suffix;
+  }
+  return candidate;
+}
+
+function appendPatsUser_(fields) {
+  var sheet = usersSheet_();
+  var lastCol = Math.max(sheet.getLastColumn(), 14);
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  var now = new Date().toISOString();
+  var settingsObj = Object.assign(
+    { archiveDays: 0, notifications: true },
+    fields.settings && typeof fields.settings === "object" ? fields.settings : {}
   );
-  return bytesToHex_(bytes);
+  var valuesByName = {
+    id: fields.id || newPatsId_(),
+    email: fields.email,
+    username: fields.username,
+    displayName: fields.displayName || "",
+    avatarUrl: fields.avatarUrl || "",
+    passwordHash: fields.passwordHash || "",
+    passwordSalt: fields.passwordSalt || "",
+    provider: fields.provider || "password",
+    status: "active",
+    settings: JSON.stringify(settingsObj),
+    createdAt: now,
+    lastSeenAt: now,
+    role: fields.role || "member",
+    linkedStudentId: fields.linkedStudentId || "",
+  };
+  var row = [];
+  for (var i = 0; i < headers.length; i++) {
+    var key = String(headers[i] || "").trim();
+    row.push(key && valuesByName.hasOwnProperty(key) ? valuesByName[key] : "");
+  }
+  sheet.appendRow(row);
 }
 
 function normalizeAnswer_(answer) {
@@ -249,19 +407,45 @@ function randomCode6_() {
 }
 
 function findUserRow_(account) {
+  account = normalizeAccount_(account);
+  if (!account) return null;
   var sheet = usersSheet_();
   var data = sheet.getDataRange().getValues();
+  if (!data.length) return null;
+  var h = headerIndexMap_(data[0]);
+  var iEmail = h.email != null ? h.email : 1;
+  var iUser = h.username != null ? h.username : 2;
+  var iName = h.displayName != null ? h.displayName : 3;
+  var iHash = h.passwordHash != null ? h.passwordHash : 5;
+  var iSalt = h.passwordSalt != null ? h.passwordSalt : 6;
+  var iProv = h.provider != null ? h.provider : 7;
+  var iStat = h.status != null ? h.status : 8;
+  var iSet = h.settings != null ? h.settings : 9;
   for (var i = 1; i < data.length; i++) {
-    if (String(data[i][0]).toLowerCase() === account) {
+    var email = String(data[i][iEmail] || "").trim().toLowerCase();
+    var uname = String(data[i][iUser] || "").trim().toLowerCase();
+    if (email === account || uname === account) {
+      var settings = parseUserSettings_(data[i][iSet]);
       return {
         row: i + 1,
-        account: data[i][0],
-        displayName: data[i][1],
-        salt: data[i][2],
-        passwordHash: data[i][3],
-        createdAt: data[i][4],
-        securityQuestion: data[i][5] || "",
-        answerHash: data[i][6] || "",
+        account: email || account,
+        email: email,
+        username: uname,
+        displayName: data[i][iName],
+        salt: data[i][iSalt],
+        passwordHash: data[i][iHash],
+        provider: String(data[i][iProv] || ""),
+        status: String(data[i][iStat] || ""),
+        securityQuestion: settings.xiaoYiSecurityQuestion || "",
+        answerHash: settings.xiaoYiAnswerHash || "",
+        settings: settings,
+        cols: {
+          displayName: iName + 1,
+          passwordHash: iHash + 1,
+          passwordSalt: iSalt + 1,
+          provider: iProv + 1,
+          settings: iSet + 1,
+        },
       };
     }
   }
@@ -365,7 +549,7 @@ function sendRegisterCode_(body) {
   }
 
   var code = randomCode6_();
-  var salt = Utilities.getUuid();
+  var salt = newSalt_();
   var passwordHash = hashPassword_(password, salt);
   var codeHash = hashPassword_(code, salt);
   var answerHash = hashPassword_(securityAnswer, salt);
@@ -440,15 +624,18 @@ function register_(body) {
     return { ok: false, error: "驗證碼錯誤" };
   }
 
-  usersSheet_().appendRow([
-    account,
-    pending.displayName || account,
-    pending.salt,
-    pending.passwordHash,
-    new Date().toISOString(),
-    pending.securityQuestion || "",
-    pending.answerHash || "",
-  ]);
+  appendPatsUser_({
+    email: account,
+    username: uniqueUsername_(account.split("@")[0]),
+    displayName: pending.displayName || account,
+    passwordHash: pending.passwordHash,
+    passwordSalt: pending.salt,
+    provider: "password",
+    settings: {
+      xiaoYiSecurityQuestion: pending.securityQuestion || "",
+      xiaoYiAnswerHash: pending.answerHash || "",
+    },
+  });
   deletePending_(account);
 
   var session = createSession_(account);
@@ -511,11 +698,22 @@ function resetPassword_(body) {
     return { ok: false, error: "此帳號未設定安全問題，無法重設" };
   }
   var expect = hashPassword_(answer, user.salt);
-  if (expect !== String(user.answerHash)) {
+  if (!safeEqual_(expect, String(user.answerHash))) {
     return { ok: false, error: "安全問題答案不正確" };
   }
-  var newHash = hashPassword_(newPassword, user.salt);
-  usersSheet_().getRange(user.row, 4).setValue(newHash);
+  var newSalt = newSalt_();
+  var newHash = hashPassword_(newPassword, newSalt);
+  var newAnswerHash = hashPassword_(answer, newSalt);
+  var users = usersSheet_();
+  users.getRange(user.row, user.cols.passwordHash).setValue(newHash);
+  users.getRange(user.row, user.cols.passwordSalt).setValue(newSalt);
+  var nextSettings = Object.assign({}, user.settings || {}, {
+    xiaoYiSecurityQuestion: user.securityQuestion || "",
+    xiaoYiAnswerHash: newAnswerHash,
+  });
+  if (user.cols.settings) {
+    users.getRange(user.row, user.cols.settings).setValue(JSON.stringify(nextSettings));
+  }
   // 清除該帳號既有工作階段，強制用新密碼重登
   var sheet = sessionsSheet_();
   var data = sheet.getDataRange().getValues();
@@ -544,8 +742,17 @@ function login_(body) {
   if (!user) {
     return { ok: false, error: "帳號或密碼錯誤" };
   }
+  if (String(user.status || "").toLowerCase() === "disabled") {
+    return { ok: false, error: "此帳號已停用" };
+  }
+  if (isGoogleOnlyAccount_(user)) {
+    return {
+      ok: false,
+      error: "此帳號請改用「使用 Google 登入」",
+    };
+  }
   var hash = hashPassword_(password, user.salt);
-  if (hash !== String(user.passwordHash)) {
+  if (!safeEqual_(hash, String(user.passwordHash))) {
     return { ok: false, error: "帳號或密碼錯誤" };
   }
   var session = createSession_(account);
@@ -625,23 +832,17 @@ function googleLogin_(body) {
   ).trim();
   var user = findUserRow_(account);
   if (!user) {
-    var salt = randomToken_();
-    var randomPass = randomToken_() + randomToken_();
-    var passwordHash = hashPassword_(randomPass, salt);
-    // 答案為不可預測隨機值；安全問題標記禁止忘記密碼重設
-    var sealedAnswer = randomToken_() + randomToken_();
-    usersSheet_().appendRow([
-      account,
-      displayName.slice(0, 40),
-      salt,
-      passwordHash,
-      new Date().toISOString(),
-      GOOGLE_ONLY_SECURITY_QUESTION,
-      hashPassword_(sealedAnswer, salt),
-    ]);
+    appendPatsUser_({
+      email: account,
+      username: uniqueUsername_(account.split("@")[0]),
+      displayName: displayName.slice(0, 40),
+      passwordHash: "",
+      passwordSalt: "",
+      provider: "google",
+    });
     user = findUserRow_(account);
   } else if (displayName && (!user.displayName || user.displayName === account)) {
-    usersSheet_().getRange(user.row, 2).setValue(displayName.slice(0, 40));
+    usersSheet_().getRange(user.row, user.cols.displayName).setValue(displayName.slice(0, 40));
     user.displayName = displayName.slice(0, 40);
   }
 
@@ -787,9 +988,105 @@ function youtubeSearch_(body) {
  *   audio?: { mimeType, data }, image?: { mimeType, data }, model?
  * }
  */
+function deepseekAssist_(body, session) {
+  var key = readDeepseekApiKey_();
+  if (!key) {
+    return {
+      ok: false,
+      error:
+        "後端尚未設定 DEEPSEEK_API_KEY。請在指令碼屬性新增 DEEPSEEK_API_KEY，並設 LLM_BACKEND=deepseek。",
+    };
+  }
+  var userText = String(body.userText || "").trim();
+  if (!userText) {
+    return {
+      ok: false,
+      error:
+        "DeepSeek-R1 只接受文字。請打字，或先用語音辨識成字再送出。",
+    };
+  }
+  var props = PropertiesService.getScriptProperties();
+  var model = String(
+    props.getProperty("DEEPSEEK_MODEL") || "deepseek-reasoner"
+  ).trim();
+  if (!model) model = "deepseek-reasoner";
+
+  var temperature = Number(body.temperature);
+  if (isNaN(temperature)) temperature = 0.3;
+  var maxOutputTokens = Number(body.maxOutputTokens);
+  if (isNaN(maxOutputTokens) || maxOutputTokens < 16) maxOutputTokens = 800;
+
+  var messages = [];
+  var sys = String(body.systemInstruction || "").trim();
+  if (sys) messages.push({ role: "system", content: sys });
+  messages.push({ role: "user", content: userText });
+
+  var payload = {
+    model: model,
+    messages: messages,
+    temperature: temperature,
+    max_tokens: maxOutputTokens,
+  };
+
+  var res = UrlFetchApp.fetch("https://api.deepseek.com/v1/chat/completions", {
+    method: "post",
+    contentType: "application/json",
+    headers: { Authorization: "Bearer " + key },
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true,
+  });
+  var code = res.getResponseCode();
+  var raw = res.getContentText() || "{}";
+  var data;
+  try {
+    data = JSON.parse(raw);
+  } catch (e) {
+    return { ok: false, error: "DeepSeek 回應不是 JSON（HTTP " + code + "）" };
+  }
+  if (code < 200 || code >= 300) {
+    var msg = (data.error && data.error.message) || "DeepSeek HTTP " + code;
+    if (code === 401 || /api.?key|unauth/i.test(String(msg))) {
+      msg = "後端 DeepSeek 金鑰無效。請更新指令碼屬性 DEEPSEEK_API_KEY。";
+    }
+    return { ok: false, error: msg, status: code };
+  }
+  var text = "";
+  if (
+    data.choices &&
+    data.choices[0] &&
+    data.choices[0].message &&
+    data.choices[0].message.content
+  ) {
+    text = String(data.choices[0].message.content);
+  }
+  text = String(text || "").trim();
+  return {
+    ok: true,
+    text: text,
+    model: model,
+    account: session.account,
+  };
+}
+
 function geminiAssist_(body) {
   var session = resolveSession_(body.token);
   if (!session) return { ok: false, error: "未登入或工作階段已過期" };
+
+  var audio = body.audio && typeof body.audio === "object" ? body.audio : null;
+  var image = body.image && typeof body.image === "object" ? body.image : null;
+  var audioData = audio && audio.data ? String(audio.data) : "";
+  var imageData = image && image.data ? String(image.data) : "";
+  var wantDeepseek = llmBackend_() === "deepseek";
+  if (wantDeepseek && !audioData && !imageData) {
+    return deepseekAssist_(body, session);
+  }
+  if (wantDeepseek && (audioData || imageData) && !readGeminiApiKey_()) {
+    return {
+      ok: false,
+      error:
+        "DeepSeek-R1 不接受錄音／圖片。請改打字，或同時設定 GEMINI_API_KEY 處理語音／圖片。",
+    };
+  }
 
   var key = readGeminiApiKey_();
   if (!key) {
@@ -809,10 +1106,6 @@ function geminiAssist_(body) {
   if (!model) model = "gemini-3.1-flash-lite";
 
   var userText = String(body.userText || "").trim();
-  var audio = body.audio && typeof body.audio === "object" ? body.audio : null;
-  var image = body.image && typeof body.image === "object" ? body.image : null;
-  var audioData = audio && audio.data ? String(audio.data) : "";
-  var imageData = image && image.data ? String(image.data) : "";
 
   if (!userText && !audioData && !imageData) {
     return { ok: false, error: "缺少文字、語音或圖片" };
@@ -917,6 +1210,97 @@ function geminiAssist_(body) {
   };
 }
 
+function mimoTts_(body) {
+  var session = resolveSession_(body.token);
+  if (!session) return { ok: false, error: "未登入或工作階段已過期" };
+
+  var key = readMimoApiKey_();
+  if (!key) {
+    return {
+      ok: false,
+      error:
+        "後端尚未設定 MIMO_API_KEY。請到 Xiaomi MiMo 開放平台申請金鑰，並在指令碼屬性新增 MIMO_API_KEY。",
+    };
+  }
+
+  var text = String(body.text || body.userText || "")
+    .replace(/<\/?[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!text) return { ok: false, error: "沒有要朗讀的文字" };
+  if (text.length > 400) text = text.slice(0, 400);
+
+  var props = PropertiesService.getScriptProperties();
+  var model = String(
+    props.getProperty("MIMO_TTS_MODEL") || "mimo-v2.5-tts"
+  ).trim();
+  if (!model) model = "mimo-v2.5-tts";
+  var voice = String(props.getProperty("MIMO_TTS_VOICE") || "冰糖").trim();
+  if (!voice) voice = "冰糖";
+  var style = String(
+    props.getProperty("MIMO_TTS_STYLE") ||
+      "用自然溫柔的台灣國語，語速中等，像朋友說話。"
+  ).trim();
+
+  var payload = {
+    model: model,
+    messages: [
+      { role: "user", content: style },
+      { role: "assistant", content: text },
+    ],
+    audio: { format: "mp3", voice: voice },
+  };
+
+  var res = UrlFetchApp.fetch(
+    "https://api.xiaomimimo.com/v1/chat/completions",
+    {
+      method: "post",
+      contentType: "application/json",
+      headers: { Authorization: "Bearer " + key },
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true,
+    }
+  );
+  var code = res.getResponseCode();
+  var raw = res.getContentText() || "{}";
+  var data;
+  try {
+    data = JSON.parse(raw);
+  } catch (e) {
+    return { ok: false, error: "MiMo TTS 回應不是 JSON（HTTP " + code + "）" };
+  }
+  if (code < 200 || code >= 300) {
+    var msg = (data.error && data.error.message) || "MiMo TTS HTTP " + code;
+    if (code === 401 || /api.?key|unauth/i.test(String(msg))) {
+      msg = "後端 MiMo 金鑰無效。請更新指令碼屬性 MIMO_API_KEY。";
+    }
+    return { ok: false, error: msg, status: code };
+  }
+  var audioB64 = "";
+  var mime = "audio/mpeg";
+  try {
+    var msgObj =
+      data.choices && data.choices[0] && data.choices[0].message
+        ? data.choices[0].message
+        : {};
+    if (msgObj.audio && msgObj.audio.data) {
+      audioB64 = String(msgObj.audio.data);
+      if (msgObj.audio.format === "wav") mime = "audio/wav";
+    }
+  } catch (e2) {}
+  if (!audioB64) {
+    return { ok: false, error: "MiMo 沒有回傳音訊資料" };
+  }
+  return {
+    ok: true,
+    mimeType: mime,
+    data: audioB64,
+    voice: voice,
+    model: model,
+    account: session.account,
+  };
+}
+
 /**
  * 在編輯器執行一次：設定後端 Gemini 金鑰（不會出現在前端）。
  * 用法：選取函式 setupGeminiKey → 執行，或 clasp run（勿把金鑰提交 git）
@@ -938,17 +1322,172 @@ function setupGeminiKey() {
 }
 
 /**
- * 在 Apps Script 編輯器手動執行此函式，可清空雲端全部帳號／工作階段／歷史／待驗證。
- * 不會刪除試算表檔案本身，只清空資料列（保留表頭）。
+ * 在編輯器執行：查看或寫入 MIMO_API_KEY（TTS）。
+ * 請把金鑰貼在 uiKey 再執行，跑完請把 uiKey 清空。
+ * 部署網頁應用程式時仍選 doGet／任何人即可，不必執行 mimoTts（由小一前端 POST）。
+ */
+function setupMimoKey() {
+  var uiKey = ""; // 貼上 Xiaomi MiMo API Key 後執行，跑完請清空
+  var props = PropertiesService.getScriptProperties();
+  if (!uiKey) {
+    var existing = props.getProperty("MIMO_API_KEY");
+    return existing
+      ? "已有 MIMO_API_KEY（長度 " +
+          String(existing).length +
+          "），音色=" +
+          (props.getProperty("MIMO_TTS_VOICE") || "冰糖")
+      : "尚未設定：請在函式內填 uiKey 後再執行，或到「專案設定 → 指令碼屬性」新增 MIMO_API_KEY";
+  }
+  props.setProperty("MIMO_API_KEY", String(uiKey).trim());
+  if (!props.getProperty("MIMO_TTS_VOICE")) {
+    props.setProperty("MIMO_TTS_VOICE", "冰糖");
+  }
+  if (!props.getProperty("MIMO_TTS_MODEL")) {
+    props.setProperty("MIMO_TTS_MODEL", "mimo-v2.5-tts");
+  }
+  return "已寫入 MIMO_API_KEY／mimo-v2.5-tts／冰糖";
+}
+
+/**
+ * 編輯器／clasp 探測：思考走 Gemini，朗讀走 MiMo。不可從網頁 doPost 呼叫。
+ */
+function testPipelineOnce() {
+  var out = {
+    llmBackend: llmBackend_() || "gemini",
+    hasGeminiKey: Boolean(readGeminiApiKey_()),
+    hasMimoKey: Boolean(readMimoApiKey_()),
+    gemini: null,
+    mimo: null,
+  };
+
+  var gem = geminiAssist_({
+    token: "",
+    userText: "用十個字以內自我介紹，你叫小一。",
+    maxOutputTokens: 64,
+    temperature: 0.2,
+  });
+  if (gem && gem.error === "未登入或工作階段已過期") {
+    var key = readGeminiApiKey_();
+    var model = "gemini-3.1-flash-lite";
+    var res = UrlFetchApp.fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models/" +
+        encodeURIComponent(model) +
+        ":generateContent",
+      {
+        method: "post",
+        contentType: "application/json",
+        headers: { "x-goog-api-key": key },
+        payload: JSON.stringify({
+          contents: [
+            {
+              role: "user",
+              parts: [{ text: "用十個字以內自我介紹，你叫小一。" }],
+            },
+          ],
+          generationConfig: { temperature: 0.2, maxOutputTokens: 64 },
+        }),
+        muteHttpExceptions: true,
+      }
+    );
+    var code = res.getResponseCode();
+    var data = {};
+    try {
+      data = JSON.parse(res.getContentText() || "{}");
+    } catch (e) {}
+    var text = "";
+    try {
+      var parts =
+        data.candidates[0].content.parts || [];
+      for (var i = 0; i < parts.length; i++) {
+        if (parts[i].text) text += parts[i].text;
+      }
+    } catch (e2) {}
+    out.gemini = {
+      ok: code >= 200 && code < 300 && Boolean(text),
+      status: code,
+      text: String(text).trim(),
+      model: model,
+      error: code >= 200 && code < 300 ? "" : ((data.error && data.error.message) || ("HTTP " + code)),
+    };
+  } else {
+    out.gemini = {
+      ok: Boolean(gem && gem.ok),
+      text: gem && gem.text,
+      model: gem && gem.model,
+      error: gem && gem.error,
+    };
+  }
+
+  var speak = (out.gemini && out.gemini.text) || "你好，我是小一。";
+  var mimo = mimoTts_({ token: "", text: speak });
+  if (mimo && mimo.error === "未登入或工作階段已過期") {
+    var mkey = readMimoApiKey_();
+    var voice = "冰糖";
+    var mmodel = "mimo-v2.5-tts";
+    var mres = UrlFetchApp.fetch(
+      "https://api.xiaomimimo.com/v1/chat/completions",
+      {
+        method: "post",
+        contentType: "application/json",
+        headers: { Authorization: "Bearer " + mkey },
+        payload: JSON.stringify({
+          model: mmodel,
+          messages: [
+            {
+              role: "user",
+              content: "用自然溫柔的台灣國語，語速中等，像朋友說話。",
+            },
+            { role: "assistant", content: String(speak).slice(0, 400) },
+          ],
+          audio: { format: "mp3", voice: voice },
+        }),
+        muteHttpExceptions: true,
+      }
+    );
+    var mcode = mres.getResponseCode();
+    var mdata = {};
+    try {
+      mdata = JSON.parse(mres.getContentText() || "{}");
+    } catch (e3) {}
+    var audioLen = 0;
+    try {
+      audioLen = String(mdata.choices[0].message.audio.data || "").length;
+    } catch (e4) {}
+    out.mimo = {
+      ok: mcode >= 200 && mcode < 300 && audioLen > 0,
+      status: mcode,
+      audioChars: audioLen,
+      voice: voice,
+      model: mmodel,
+      error:
+        mcode >= 200 && mcode < 300
+          ? audioLen
+            ? ""
+            : "MiMo 沒有回傳音訊資料"
+          : ((mdata.error && mdata.error.message) || ("HTTP " + mcode)),
+    };
+  } else {
+    out.mimo = {
+      ok: Boolean(mimo && mimo.ok),
+      error: mimo && mimo.error,
+      mimeType: mimo && mimo.mimeType,
+    };
+  }
+  return out;
+}
+
+/**
+ * 在 Apps Script 編輯器手動執行此函式，可清空小一工作階段／歷史／待驗證。
+ * 不會刪除試算表，也不會清空 PATS users。
  */
 function clearAllAccountData() {
   var ss = getSpreadsheet_();
   ensureSheets_(ss);
-  ["Users", "Sessions", "History", "Pending"].forEach(function (name) {
+  ["Sessions", "History", "Pending"].forEach(function (name) {
     var sheet = ss.getSheetByName(name);
     if (!sheet) return;
     var last = sheet.getLastRow();
     if (last > 1) sheet.deleteRows(2, last - 1);
   });
-  return "已清空 Users / Sessions / History / Pending";
+  return "已清空 Sessions / History / Pending（未動 PATS users）";
 }

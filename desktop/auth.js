@@ -413,7 +413,7 @@
       // 後端拒絕 session：一律清掉本機 token（含手機「保持登入」殘留的舊後端 token）
       if (
         /未登入|工作階段已過期|帳號不存在|unauthorized|401/i.test(errMsg) &&
-        /^(me|geminiassist|appendhistory|listhistory|youtubesearch)$/i.test(
+        /^(me|geminiassist|appendhistory|listhistory|youtubesearch|mimotts)$/i.test(
           String(action || "")
         )
       ) {
