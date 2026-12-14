@@ -1374,8 +1374,9 @@
       return;
     }
 
-    // 喚醒／聽寫：朗讀時關辨識。對話模式保持辨識以便打斷。
-    const keepListenDuringTts = isHandsfree() && wantListen;
+    // 有音量條（桌面）才邊講邊聽以便打斷。手機必須把麥克風讓給 SpeechRecognition。
+    const keepListenDuringTts =
+      isHandsfree() && wantListen && Boolean(micAnalyser);
     const shouldResume = wantListen && !keepListenDuringTts;
     if (keepListenDuringTts) {
       clearSpeechPuzzle();
@@ -3597,7 +3598,7 @@
       throw new Error("瀏覽器不支援麥克風，請用 Chrome 開啟");
     }
 
-    if (isMobileOrTwa() && listenMode !== "handsfree") {
+    if (isMobileOrTwa()) {
       releaseOptimizedMic();
       const probe = await navigator.mediaDevices.getUserMedia({
         audio: {
