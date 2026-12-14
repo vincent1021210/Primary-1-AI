@@ -1526,38 +1526,8 @@
       }
     };
 
-    (async () => {
-      try {
-        const auth = window.XiaoYiAuth;
-        const session = auth?.loadSession?.();
-        if (auth?.api && session?.token && session.backend !== "local") {
-          setBadge("speaking", "MiMo 朗讀中");
-          setStatus("正在用 MiMo 冰糖朗讀…");
-          const data = await auth.api("mimoTts", {
-            token: session.token,
-            text: content,
-          });
-          const b64 = String(data?.data || "");
-          if (b64) {
-            await playMimoB64_(
-              b64,
-              String(data.mimeType || "audio/mpeg"),
-              finish,
-              (err) => {
-                setStatus(`MiMo 播放失敗，改用系統語音：${err?.message || err}`);
-                startNativeOrSystemTts();
-              }
-            );
-            return;
-          }
-        } else {
-          setStatus("尚未登入雲端帳號，改用系統語音");
-        }
-      } catch (err) {
-        setStatus(`MiMo 朗讀未成功，改用系統語音：${err?.message || err}`);
-      }
-      startNativeOrSystemTts();
-    })();
+    // 字與聲音一起出：立刻用系統／App 語音，不等 MiMo（後端合成約 3 秒）
+    startNativeOrSystemTts();
   }
 
   function closeSearchPanel() {
