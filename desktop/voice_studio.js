@@ -136,6 +136,7 @@
   let lastInterimTranscript = "";
   let silenceTimer = null;
   let mimoPlayer = null;
+  let speakGen = 0;
   let pendingWokeWaitTimer = null;
   /** 小一說完後可直接續說的時間 */
   const FOLLOW_UP_MS_DESKTOP = 8000;
@@ -897,7 +898,7 @@
       url = URL.createObjectURL(blob);
     } catch (e) {
       onFail(e);
-      return Promise.reject(e);
+      return Promise.resolve();
     }
     const player = new Audio();
     mimoPlayer = player;
@@ -906,16 +907,21 @@
       try {
         URL.revokeObjectURL(url);
       } catch (_) {}
+      if (mimoPlayer !== player) return;
       onEnded();
     };
     player.onerror = () => {
       try {
         URL.revokeObjectURL(url);
       } catch (_) {}
+      if (mimoPlayer !== player) return;
       stopMimoAudio();
       onFail(new Error("音訊播放失敗"));
     };
-    return player.play();
+    return player.play().catch((err) => {
+      if (mimoPlayer !== player) return;
+      onFail(err);
+    });
   }
 
   function isMimoPlaying() {
@@ -966,6 +972,7 @@
     const webSpeaking = Boolean(synth?.speaking);
     const mimo = isMimoPlaying();
     const was = ttsActive || webSpeaking || mimo;
+    speakGen += 1;
     stopMimoAudio();
     try {
       synth.cancel();
@@ -1288,12 +1295,15 @@
 
   /** 手動停止朗讀（按鈕）；已取消語音打斷 */
   function stopSpeaking(reason = "已停止朗讀") {
+    speakGen += 1;
     ttsPausedListen = false;
     ttsActive = false;
     stopMimoAudio();
     try {
       synth.cancel();
     } catch (_) {}
+    stopBargeVad_();
+    if (wantListen) startListen(listenMode, true);
     if (wantListen && listenMode === "wake") {
       armFollowUpAfterSpeak();
       setStatus(`${reason}；請在 5 秒內繼續說`);
@@ -1321,6 +1331,7 @@
       return;
     }
 
+    const myGen = ++speakGen;
     stopMimoAudio();
     try {
       synth?.cancel?.();
@@ -1347,6 +1358,7 @@
 
     let settled = false;
     const finish = () => {
+      if (myGen !== speakGen) return;
       if (settled) return;
       settled = true;
       ttsActive = false;
@@ -1401,6 +1413,7 @@
     };
 
     const startSystemTts = () => {
+      if (myGen !== speakGen || settled) return;
       if (!synth.getVoices?.().length) {
         const onVoices = () => {
           synth.removeEventListener("voiceschanged", onVoices);
@@ -1424,6 +1437,7 @@
             token: session.token,
             text: content,
           });
+          if (myGen !== speakGen) return;
           const b64 = String(data?.data || "");
           if (b64) {
             await playMimoB64_(
@@ -1431,6 +1445,7 @@
               String(data.mimeType || "audio/mpeg"),
               finish,
               (err) => {
+                if (myGen !== speakGen || settled) return;
                 setStatus(
                   `MiMo 播放失敗，改用系統語音：${err?.message || err}`
                 );
@@ -1443,9 +1458,18 @@
           setStatus("尚未登入雲端帳號，改用系統語音");
         }
       } catch (err) {
-        setStatus(`MiMo 朗讀未成功，改用系統語音：${err?.message || err}`);
+        const msg = err?.message || String(err);
+        if (myGen !== speakGen) return;
+        if (isSessionExpiredMsg(msg)) {
+          forceRelogin(msg);
+          finish();
+          return;
+        }
+        setStatus(`MiMo 朗讀未成功，改用系統語音：${msg}`);
       }
-      if (!settled && !isMimoPlaying()) startSystemTts();
+      if (myGen === speakGen && !settled && !isMimoPlaying()) {
+        startSystemTts();
+      }
     })();
   }
 
