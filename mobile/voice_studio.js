@@ -163,8 +163,9 @@
   const HANDSFREE_SILENCE_MS = 3000;
   const HANDSFREE_SILENCE_SEC = Math.round(HANDSFREE_SILENCE_MS / 1000);
   const MIC_QUIET_LEVEL = 0.08;
-  const MIC_LOUD_LEVEL = 0.35;
-  const BARGE_LOUD_MS = 300;
+  const MIC_LOUD_LEVEL = 0.42;
+  const BARGE_LOUD_MS = 700;
+  const BARGE_AFTER_PLAY_MS = 700;
   let handsfreeQuietSince = 0;
   let bargeLoudSince = 0;
   let lastHandsfreeCountdown = -1;
@@ -966,6 +967,7 @@
     try {
       mimoPlayer.onended = null;
       mimoPlayer.onerror = null;
+      mimoPlayer.onplay = null;
       mimoPlayer.pause();
       const src = mimoPlayer.getAttribute("src") || "";
       if (src.indexOf("blob:") === 0) {
@@ -974,12 +976,15 @@
         } catch (_) {}
       }
       mimoPlayer.removeAttribute("src");
-      mimoPlayer.load();
+      try {
+        mimoPlayer.load();
+      } catch (_) {}
+      if (mimoPlayer.parentNode) mimoPlayer.remove();
     } catch (_) {}
     mimoPlayer = null;
   }
 
-  function playMimoB64_(b64, mime, onEnded, onFail) {
+  function playMimoB64_(b64, mime, onEnded, onFail, onStart) {
     stopMimoAudio();
     let url = "";
     try {
@@ -992,14 +997,26 @@
       onFail(e);
       return Promise.resolve();
     }
-    const player = new Audio();
+    const player = document.createElement("audio");
+    player.setAttribute("playsinline", "true");
+    player.playsInline = true;
+    player.preload = "auto";
+    player.controls = false;
+    player.style.cssText =
+      "position:fixed;left:-99px;top:-99px;width:1px;height:1px;opacity:0";
+    document.body.appendChild(player);
     mimoPlayer = player;
     player.src = url;
+    player.onplay = () => {
+      if (mimoPlayer === player && onStart) onStart();
+    };
     player.onended = () => {
       try {
         URL.revokeObjectURL(url);
       } catch (_) {}
       if (mimoPlayer !== player) return;
+      if (player.parentNode) player.remove();
+      mimoPlayer = null;
       onEnded();
     };
     player.onerror = () => {
@@ -1010,7 +1027,18 @@
       stopMimoAudio();
       onFail(new Error("音訊播放失敗"));
     };
-    return player.play().catch((err) => {
+    const tryPlay = () =>
+      player.play().catch((err) => {
+        if (mimoPlayer !== player) return;
+        if (err && /AbortError|interrupted/i.test(String(err.name || err))) {
+          return;
+        }
+        return new Promise((resolve) => setTimeout(resolve, 180)).then(() => {
+          if (mimoPlayer !== player) return;
+          return player.play();
+        });
+      });
+    return tryPlay().catch((err) => {
       if (mimoPlayer !== player) return;
       onFail(err);
     });
@@ -1135,7 +1163,7 @@
         silenceTimer = null;
         return;
       }
-      if (synth?.speaking) {
+      if (isAssistantSpeaking()) {
         silenceTimer = setTimeout(tick, 250);
         return;
       }
@@ -1462,13 +1490,16 @@
       } catch (_) {}
     }
 
-    notifyNativeAudioFocus(true);
-
     ttsActive = true;
     lastMicClass = "noise";
-    if (isHandsfree() && wantListen) {
-      startBargeVad_();
-    }
+
+    const armBargeAfterPlay = () => {
+      if (!(isHandsfree() && wantListen)) return;
+      setTimeout(() => {
+        if (myGen !== speakGen || !ttsActive) return;
+        startBargeVad_();
+      }, BARGE_AFTER_PLAY_MS);
+    };
 
     let settled = false;
     const finish = () => {
@@ -1503,12 +1534,14 @@
       if (useNativeTts) {
         setBadge("speaking", "朗讀中");
         window.__onNativeTtsDone = finish;
+        notifyNativeAudioFocus(true);
         try {
           window.XiaoYiAndroid.speak(content);
         } catch (_) {
           finish();
           return;
         }
+        armBargeAfterPlay();
         setTimeout(() => {
           if (myGen === speakGen && !settled) finish();
         }, Math.min(60000, 2500 + content.length * 420));
@@ -1584,7 +1617,8 @@
                   `MiMo 播放失敗，改用系統語音：${err?.message || err}`
                 );
                 startNativeOrSystemTts();
-              }
+              },
+              armBargeAfterPlay
             );
             return;
           }
