@@ -20,7 +20,7 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="voice_studio.css?v=124" />
+    <link rel="stylesheet" href="voice_studio.css?v=125" />
     <script>
       // 手機裝置一律進手機版；若有暫存 session 先升成永久再跳轉
       (function () {
@@ -517,6 +517,19 @@
       </div>
     </div>
 
+    <div id="contactOverlay" class="nav-app-overlay hidden" hidden>
+      <div class="nav-app-sheet">
+        <button type="button" id="btnCloseContactOverlay" class="nav-app-close">
+          關閉聯絡簿
+        </button>
+        <iframe
+          id="contactFrame"
+          class="nav-app-frame"
+          title="家庭聯絡簿"
+        ></iframe>
+      </div>
+    </div>
+
     <script src="config.example.js?v=75"></script>
     <script src="config.deploy.js?v=79"></script>
     <!-- 本機才有；GitHub Pages 沒有此檔屬正常 -->
@@ -528,12 +541,12 @@
     <script src="auth.js?v=96"></script>
     <script src="auto_tag.js?v=42"></script>
     <script src="wake_word.js?v=102"></script>
-    <script src="contact_book.js?v=1"></script>
+    <script src="contact_book.js?v=2"></script>
     <script src="clip_pulse.js?v=1"></script>
     <script src="study_plan.js?v=1"></script>
     <script src="gemini_tagger.js?v=102"></script>
     <script type="module" src="webllm_tagger.js?v=42"></script>
-    <script src="voice_studio.js?v=132"></script>
+    <script src="voice_studio.js?v=133"></script>
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {

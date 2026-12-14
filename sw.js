@@ -1,5 +1,5 @@
 /* 小一 PWA Service Worker — 基本離線殼層快取 */
-const CACHE = "xiao-yi-v33-pats-nav";
+const CACHE = "xiao-yi-v34-school-book";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -25,6 +25,7 @@ const PRECACHE = [
   "./nav/app.js",
   "./nav/styles.css",
   "./nav/config.js",
+  "./school/index.html",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
 ];

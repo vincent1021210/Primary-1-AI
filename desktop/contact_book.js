@@ -12,7 +12,12 @@
   }
 
   function pageUrl() {
-    return String(cfg().contactBookUrl || "").trim();
+    const fromCfg = String(cfg().contactBookUrl || "").trim();
+    try {
+      const packed = new URL("../school/index.html", location.href).href;
+      if (packed) return packed;
+    } catch (_) {}
+    return fromCfg;
   }
 
   function fetchJsonp(url, timeoutMs) {

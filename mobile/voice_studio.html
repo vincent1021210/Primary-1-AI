@@ -20,7 +20,7 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="voice_studio.css?v=124" />
+    <link rel="stylesheet" href="voice_studio.css?v=125" />
   </head>
   <body class="auth-locked platform-mobile">
     <div id="authGate" class="auth-gate" aria-live="polite">
@@ -566,6 +566,19 @@
       </div>
     </div>
 
+    <div id="contactOverlay" class="nav-app-overlay hidden" hidden>
+      <div class="nav-app-sheet">
+        <button type="button" id="btnCloseContactOverlay" class="nav-app-close">
+          關閉聯絡簿
+        </button>
+        <iframe
+          id="contactFrame"
+          class="nav-app-frame"
+          title="家庭聯絡簿"
+        ></iframe>
+      </div>
+    </div>
+
     <!-- 共用模組（帳號／Gemini／喚醒）在 desktop/；本頁僅手機殼層 -->
     <script src="../desktop/config.example.js?v=75"></script>
     <script src="../desktop/config.deploy.js?v=79"></script>
@@ -577,13 +590,13 @@
     <script src="../desktop/auth.js?v=96"></script>
     <script src="../desktop/auto_tag.js?v=42"></script>
     <script src="../desktop/wake_word.js?v=102"></script>
-    <script src="../desktop/contact_book.js?v=1"></script>
+    <script src="../desktop/contact_book.js?v=2"></script>
     <script src="../desktop/clip_pulse.js?v=1"></script>
     <script src="../desktop/study_plan.js?v=1"></script>
     <script src="../desktop/gemini_tagger.js?v=102"></script>
     <script type="module" src="../desktop/webllm_tagger.js?v=42"></script>
     <script src="watch_ble.js?v=1"></script>
-    <script src="voice_studio.js?v=132"></script>
+    <script src="voice_studio.js?v=133"></script>
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {

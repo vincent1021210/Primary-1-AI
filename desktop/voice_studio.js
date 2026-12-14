@@ -33,6 +33,9 @@
     navOverlay: document.getElementById("navOverlay"),
     navFrame: document.getElementById("navFrame"),
     btnCloseNavOverlay: document.getElementById("btnCloseNavOverlay"),
+    contactOverlay: document.getElementById("contactOverlay"),
+    contactFrame: document.getElementById("contactFrame"),
+    btnCloseContactOverlay: document.getElementById("btnCloseContactOverlay"),
     navConfirmPanel: document.getElementById("navConfirmPanel"),
     navConfirmInput: document.getElementById("navConfirmInput"),
     navConfirmHint: document.getElementById("navConfirmHint"),
@@ -1794,31 +1797,65 @@
     return win;
   }
 
+  function contactPageUrl() {
+    const fromCfg = String(window.APP_CONFIG?.contactBookUrl || "").trim();
+    let base;
+    try {
+      base = new URL("../school/index.html", location.href).href;
+    } catch (_) {
+      base = fromCfg || "https://vincent1021210.github.io/School-APP/";
+    }
+    const u = new URL(base, location.href);
+    u.searchParams.set("embed", "1");
+    return u.href;
+  }
+
+  function closeContactOverlay() {
+    if (els.contactOverlay) {
+      els.contactOverlay.classList.add("hidden");
+      els.contactOverlay.hidden = true;
+    }
+    if (els.contactFrame) els.contactFrame.src = "about:blank";
+  }
+
+  function openContactOverlay() {
+    const url = contactPageUrl();
+    if (els.contactFrame) els.contactFrame.src = url;
+    if (els.contactOverlay) {
+      els.contactOverlay.hidden = false;
+      els.contactOverlay.classList.remove("hidden");
+    }
+    return url;
+  }
+
   async function runContactBook(options = {}) {
     const speak = options.speak !== false;
     const book = window.XiaoYiContactBook;
+    const url = openContactOverlay();
+    showSearchPanel("今日聯絡簿", {
+      text: `已開啟聯絡簿頁面\n${url}`,
+      url: "",
+    });
+    hideSearchFrame();
     if (!book?.getDailySummary) {
-      if (speak) speakText("聯絡簿模組尚未載入");
-      setStatus("聯絡簿未載入");
+      if (speak) speakText("好的，已打開聯絡簿");
+      setStatus("已開啟聯絡簿");
       return;
     }
     try {
       setStatus("正在讀取今日聯絡簿…");
       const summary = await book.getDailySummary();
       const spoken = book.formatSpeak(summary);
-      const page = book.pageUrl?.() || "";
-      if (page) openUrlInNewTab(page);
       showSearchPanel("今日聯絡簿", {
-        text: book.formatPanelText(summary),
+        text: book.formatPanelText(summary) + "\n\n" + url,
         url: "",
       });
-      hideSearchFrame();
       if (speak) speakText(spoken);
-      setStatus("已讀取聯絡簿");
+      setStatus("已開啟聯絡簿");
     } catch (err) {
       const msg = err?.message || String(err);
-      if (speak) speakText("聯絡簿讀取失敗，請稍後再試");
-      setStatus(`聯絡簿失敗：${msg}`);
+      if (speak) speakText("已打開聯絡簿，摘要讀取失敗");
+      setStatus(`聯絡簿頁面已開：${msg}`);
     }
   }
 
@@ -3338,8 +3375,10 @@
   els.btnTestGemini?.addEventListener("click", testGemini);
   els.btnCloseSearch?.addEventListener("click", closeSearchPanel);
   els.btnCloseNavOverlay?.addEventListener("click", closeNavOverlay);
+  els.btnCloseContactOverlay?.addEventListener("click", closeContactOverlay);
   window.addEventListener("message", (ev) => {
     if (ev?.data?.type === "pats-nav-close") closeNavOverlay();
+    if (ev?.data?.type === "school-app-close") closeContactOverlay();
   });
 
   const MOBILE_MQ = window.matchMedia("(max-width: 860px)");
