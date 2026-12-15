@@ -506,6 +506,35 @@
     return { type: "custom", label: "自訂指令", detail: c };
   }
 
+  /** 做事：打開、播放、搜尋、導航等，只回短句。問天氣、計算、打招呼、閒聊算回答。 */
+  const ACTION_INTENT = {
+    youtube: true,
+    google_search: true,
+    navigate: true,
+    nearby_search: true,
+    message: true,
+    clear: true,
+  };
+
+  function judgeUtteranceKind(command, intent) {
+    const type =
+      intent && intent.type ? intent.type : classifyCommand(command).type;
+    return ACTION_INTENT[type] ? "action" : "answer";
+  }
+
+  function judgeFromActions(actions, command) {
+    const types = (actions || []).map((a) => String(a.type || ""));
+    if (
+      types.some((t) =>
+        /^(WEATHER|MATH|CONTACTBOOK|CLIPPULSE|STUDYPLAN)$/.test(t)
+      )
+    ) {
+      return "answer";
+    }
+    if (types.some((t) => /^(NAV|SEARCH|YOUTUBE)$/.test(t))) return "action";
+    return judgeUtteranceKind(command);
+  }
+
   /** 詞庫命中且本機可直接回答（不必再送 Gemini 閒聊） */
   function isLexiconDirectIntent(commandOrIntent) {
     const type =
@@ -555,5 +584,7 @@
     isBareMusicKeyword,
     isLexiconDirectIntent,
     classifyCommand,
+    judgeUtteranceKind,
+    judgeFromActions,
   };
 })(typeof self !== "undefined" ? self : window);

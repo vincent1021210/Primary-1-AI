@@ -152,6 +152,9 @@
   let mimoPlayer = null;
   /** 取消過期的 MiMo／系統朗讀，避免上一句晚到蓋過下一句 */
   let speakGen = 0;
+  /** action＝做事，只播預錄短句；answer＝回答問題 */
+  let turnKind = "answer";
+  let ackPlayer = null;
   let pendingWokeWaitTimer = null;
   /** 小一說完後可直接續說的時間 */
   const FOLLOW_UP_MS_DESKTOP = 8000;
@@ -984,6 +987,62 @@
     mimoPlayer = null;
   }
 
+  function stopAckAudio() {
+    if (!ackPlayer) return;
+    try {
+      ackPlayer.onended = null;
+      ackPlayer.onerror = null;
+      ackPlayer.onplay = null;
+      ackPlayer.pause();
+      ackPlayer.removeAttribute("src");
+      ackPlayer.src = "";
+    } catch (_) {}
+    ackPlayer = null;
+  }
+
+  /** 做事時的確認句才改播預錄的「是的／好的」，問句維持原文 */
+  function pickTaskAck(text) {
+    if (turnKind !== "action") return null;
+    const t = String(text || "").trim();
+    if (!t || /[?？]/.test(t)) return null;
+    if (!/^(好的|是的|收到)([，,！!]|$)/.test(t)) return null;
+    const word = Math.random() < 0.5 ? "是的" : "好的";
+    const file = word === "是的" ? "ack-yes.mp3" : "ack-ok.mp3";
+    let url = `assets/${file}`;
+    try {
+      url = new URL(`assets/${file}`, location.href).href;
+    } catch (_) {}
+    return { word, url };
+  }
+
+  function playLocalClip_(url, onEnded, onFail, onStart) {
+    stopAckAudio();
+    const player = new Audio(url);
+    ackPlayer = player;
+    player.preload = "auto";
+    player.onplay = () => {
+      if (ackPlayer === player && onStart) onStart();
+    };
+    player.onended = () => {
+      if (ackPlayer !== player) return;
+      ackPlayer = null;
+      if (onEnded) onEnded();
+    };
+    player.onerror = () => {
+      if (ackPlayer !== player) return;
+      ackPlayer = null;
+      if (onFail) onFail();
+    };
+    const started = player.play();
+    if (started && typeof started.catch === "function") {
+      started.catch(() => {
+        if (ackPlayer !== player) return;
+        ackPlayer = null;
+        if (onFail) onFail();
+      });
+    }
+  }
+
   function playMimoB64_(b64, mime, onEnded, onFail, onStart) {
     stopMimoAudio();
     let url = "";
@@ -1429,6 +1488,7 @@
     ttsPausedListen = false;
     ttsActive = false;
     stopMimoAudio();
+    stopAckAudio();
     try {
       window.XiaoYiAndroid?.stopSpeaking?.();
     } catch (_) {}
@@ -1457,8 +1517,11 @@
   }
 
   function speakText(text, onDone, options = {}) {
-    const content = String(text || "").trim();
+    let content = String(text || "").trim();
     if (!content) return;
+    const voiceAck =
+      !(silentChat || options.silent) ? pickTaskAck(content) : null;
+    if (voiceAck) content = voiceAck.word;
     if (!options.skipChat) appendChatBubble("assistant", content);
 
     // 打字對話：不念出，只顯示氣泡
@@ -1470,6 +1533,7 @@
 
     const myGen = ++speakGen;
     stopMimoAudio();
+    stopAckAudio();
     try {
       window.XiaoYiAndroid?.stopSpeaking?.();
     } catch (_) {}
@@ -1603,6 +1667,21 @@
         startUtter();
       }
     };
+
+    if (voiceAck) {
+      setBadge("speaking", "朗讀中");
+      setStatus(content);
+      playLocalClip_(
+        voiceAck.url,
+        finish,
+        () => {
+          if (myGen !== speakGen || settled) return;
+          startNativeOrSystemTts();
+        },
+        armBargeAfterPlay
+      );
+      return;
+    }
 
     (async () => {
       try {
@@ -3045,6 +3124,8 @@
   /** 套用 Gemini ACTION／口語回覆（文字或語音共用） */
   async function applyGeminiAssistResult(result, commandLabel, meta = {}) {
     const actions = result.actions || [];
+    turnKind =
+      WakeWord.judgeFromActions?.(actions, commandLabel) || "answer";
     let speak = String(result.speak || "").trim();
     // 前端兜底：禁止「收到＋覆讀問題」
     if (/^收到[，,!！]/.test(speak)) {
@@ -3354,6 +3435,7 @@
       commandInFlight = true;
       const hasVision = Boolean(pendingVisionImage?.data);
       const intent = WakeWord.classifyCommand(command);
+      turnKind = WakeWord.judgeUtteranceKind?.(command, intent) || "answer";
       const line = `[🎯 指令｜${intent.label}${hasVision ? "｜看圖" : ""}] ${command}`;
       const tagged = AutoTag.withTimeline(line, {
         sessionStartAt: tagState.sessionStartAt,
