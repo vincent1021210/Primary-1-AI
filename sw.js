@@ -1,5 +1,5 @@
 /* 小一 PWA Service Worker — 基本離線殼層快取 */
-const CACHE = "xiao-yi-v40-hello-clip";
+const CACHE = "xiao-yi-v41-apk-2-3-17";
 const PRECACHE = [
   "./",
   "./index.html",

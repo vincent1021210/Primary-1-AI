@@ -3,6 +3,11 @@ desktop/config.local.json
 desktop/_probe_gemini.py
 .env
 runners/windows-deepseek/key.txt
+runners/OllamaSetup.exe
+runners/ollama-models/
+runners/*.exe
+runners/*.zip
+downloads/*.idsig
 *.pem
 **/__pycache__/
 .cursor/
