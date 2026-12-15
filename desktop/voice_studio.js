@@ -908,6 +908,14 @@
     ackPlayer = null;
   }
 
+  function clipUrl(file) {
+    try {
+      return new URL(`assets/${file}`, location.href).href;
+    } catch (_) {
+      return `assets/${file}`;
+    }
+  }
+
   /** 做事時的確認句才改播預錄的「是的／好的」，問句維持原文 */
   function pickTaskAck(text) {
     if (turnKind !== "action") return null;
@@ -916,11 +924,18 @@
     if (!/^(好的|是的|收到)([，,！!]|$)/.test(t)) return null;
     const word = Math.random() < 0.5 ? "是的" : "好的";
     const file = word === "是的" ? "ack-yes.mp3" : "ack-ok.mp3";
-    let url = `assets/${file}`;
-    try {
-      url = new URL(`assets/${file}`, location.href).href;
-    } catch (_) {}
-    return { word, url };
+    return { word, url: clipUrl(file) };
+  }
+
+  /** 回「你好」也播預錄，不現唸 */
+  function pickSpokenClip(text) {
+    const ack = pickTaskAck(text);
+    if (ack) return ack;
+    const t = String(text || "").trim();
+    if (t === "你好" || /^.{1,16}[，,]你好$/.test(t)) {
+      return { word: t, url: clipUrl("ack-hello.mp3") };
+    }
+    return null;
   }
 
   function playLocalClip_(url, onEnded, onFail, onStart) {
@@ -1411,7 +1426,7 @@
     let content = String(text || "").trim();
     if (!content) return;
     const voiceAck =
-      !(silentChat || options.silent) ? pickTaskAck(content) : null;
+      !(silentChat || options.silent) ? pickSpokenClip(content) : null;
     if (voiceAck) content = voiceAck.word;
     if (!options.skipChat) appendChatBubble("assistant", content);
 

@@ -1,5 +1,5 @@
 /* 小一 PWA Service Worker — 基本離線殼層快取 */
-const CACHE = "xiao-yi-v39-ack-clips";
+const CACHE = "xiao-yi-v40-hello-clip";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -10,12 +10,14 @@ const PRECACHE = [
   "./mobile/assets/home.png",
   "./mobile/assets/ack-yes.mp3",
   "./mobile/assets/ack-ok.mp3",
+  "./mobile/assets/ack-hello.mp3",
   "./desktop/voice_studio.html",
   "./desktop/voice_studio.css",
   "./desktop/voice_studio.js",
   "./desktop/assets/home.png",
   "./desktop/assets/ack-yes.mp3",
   "./desktop/assets/ack-ok.mp3",
+  "./desktop/assets/ack-hello.mp3",
   "./desktop/auth.js",
   "./desktop/auto_tag.js",
   "./desktop/wake_word.js",
