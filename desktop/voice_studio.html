@@ -477,6 +477,21 @@
                 />
               </div>
             </div>
+            <div class="field" style="margin: 12px 0 0">
+              <label for="ollamaUrl">家裡電腦 Ollama</label>
+              <input
+                id="ollamaUrl"
+                type="url"
+                autocomplete="off"
+                placeholder="http://127.0.0.1:11434"
+              />
+              <button type="button" id="btnTestOllama" class="ghost-btn" style="margin-top: 8px">
+                測試連線
+              </button>
+              <small id="ollamaHint" class="hint"
+                >本機可填 127.0.0.1；手機請填這台電腦的 192.168. 網址。</small
+              >
+            </div>
             <p class="hint">
               喚醒：<code>你好</code>／<code>小一小一</code>　｜　天氣：<code>查天氣</code>　｜　導航／計算亦可
             </p>
@@ -545,9 +560,9 @@
     <script src="contact_book.js?v=2"></script>
     <script src="clip_pulse.js?v=1"></script>
     <script src="study_plan.js?v=1"></script>
-    <script src="gemini_tagger.js?v=102"></script>
+    <script src="gemini_tagger.js?v=103"></script>
     <script type="module" src="webllm_tagger.js?v=42"></script>
-    <script src="voice_studio.js?v=140"></script>
+    <script src="voice_studio.js?v=141"></script>
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {

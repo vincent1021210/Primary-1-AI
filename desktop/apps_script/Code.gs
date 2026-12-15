@@ -1078,13 +1078,16 @@ function geminiAssist_(body) {
   var imageData = image && image.data ? String(image.data) : "";
   var wantDeepseek = llmBackend_() === "deepseek";
   if (wantDeepseek && !audioData && !imageData) {
-    return deepseekAssist_(body, session);
+    var ds = deepseekAssist_(body, session);
+    if (ds && ds.ok) return ds;
+    if (!readGeminiApiKey_()) return ds;
+    // DeepSeek 失敗時改走 Gemini 備用
   }
   if (wantDeepseek && (audioData || imageData) && !readGeminiApiKey_()) {
     return {
       ok: false,
       error:
-        "DeepSeek-R1 不接受錄音／圖片。請改打字，或同時設定 GEMINI_API_KEY 處理語音／圖片。",
+        "DeepSeek-R1 不接受錄音／圖片。請改打字，或同時設定 GEMINI_API_KEY 當備用處理語音／圖片。",
     };
   }
 
@@ -1346,6 +1349,28 @@ function setupMimoKey() {
     props.setProperty("MIMO_TTS_MODEL", "mimo-v2.5-tts");
   }
   return "已寫入 MIMO_API_KEY／mimo-v2.5-tts／冰糖";
+}
+
+/**
+ * 在編輯器／clasp 執行：寫入 DEEPSEEK_API_KEY，並把文字思考改走雲端 R1。
+ * 錄音／圖片仍用 GEMINI_API_KEY。跑完請把參數清空，勿把金鑰提交 git。
+ */
+function setupDeepseekKey(uiKey) {
+  uiKey = String(uiKey || "").trim();
+  var props = PropertiesService.getScriptProperties();
+  if (!uiKey) {
+    var existing = props.getProperty("DEEPSEEK_API_KEY");
+    return existing
+      ? "已有 DEEPSEEK_API_KEY（長度 " +
+          String(existing).length +
+          "），後端=" +
+          (llmBackend_() || "gemini")
+      : "尚未設定：請用 clasp run 傳入金鑰，或到指令碼屬性新增 DEEPSEEK_API_KEY";
+  }
+  props.setProperty("DEEPSEEK_API_KEY", uiKey);
+  props.setProperty("LLM_BACKEND", "deepseek");
+  props.setProperty("DEEPSEEK_MODEL", "deepseek-reasoner");
+  return "已寫入 DEEPSEEK_API_KEY，文字思考改走 deepseek-reasoner";
 }
 
 /**

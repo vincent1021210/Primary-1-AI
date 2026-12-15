@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>小一 · DeepSeek-R1（本機轉雲端）</title>
+    <style>
+      body {
+        font-family: "Segoe UI", "Microsoft JhengHei", sans-serif;
+        max-width: 720px;
+        margin: 24px auto;
+        padding: 0 16px 48px;
+        background: #0f1115;
+        color: #e8eaed;
+      }
+      h1 { font-size: 1.25rem; }
+      .muted { color: #9aa0a6; font-size: 14px; line-height: 1.5; }
+      #log {
+        min-height: 240px;
+        border: 1px solid #2d3139;
+        border-radius: 12px;
+        padding: 12px;
+        background: #1a1d24;
+        white-space: pre-wrap;
+      }
+      .row { display: flex; gap: 8px; margin-top: 12px; }
+      input {
+        flex: 1;
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: 1px solid #2d3139;
+        background: #12141a;
+        color: inherit;
+        font-size: 16px;
+      }
+      button {
+        border: 0;
+        border-radius: 8px;
+        padding: 10px 14px;
+        background: #1a73e8;
+        color: #fff;
+        cursor: pointer;
+        font-size: 15px;
+      }
+      button.ghost { background: #2d3139; }
+      button:disabled { opacity: 0.5; }
+    </style>
+  </head>
+  <body>
+    <h1>小一 · DeepSeek-R1</h1>
+    <p class="muted">
+      這頁跑在「這台電腦」的瀏覽器，問題送到雲端 DeepSeek-R1，不需顯卡。
+      語音會先轉成文字再送出；回覆用系統朗讀（音箱請接到這台）。
+    </p>
+    <div id="log"></div>
+    <div class="row">
+      <input id="q" type="text" placeholder="想問什麼都可以" />
+      <button type="button" id="send">送出</button>
+      <button type="button" id="mic" class="ghost">語音</button>
+    </div>
+    <p class="muted" id="st"></p>
+    <script>
+      const logEl = document.getElementById("log");
+      const qEl = document.getElementById("q");
+      const st = document.getElementById("st");
+      const synth = window.speechSynthesis;
+
+      function add(role, text) {
+        logEl.textContent += (role === "user" ? "你：" : "小一：") + text + "\n\n";
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+
+      function speak(text) {
+        try {
+          synth.cancel();
+          const u = new SpeechSynthesisUtterance(text);
+          u.lang = "zh-TW";
+          synth.speak(u);
+        } catch (_) {}
+      }
+
+      async function ask(text) {
+        const t = String(text || "").trim();
+        if (!t) return;
+        add("user", t);
+        qEl.value = "";
+        st.textContent = "DeepSeek-R1 思考中…";
+        document.getElementById("send").disabled = true;
+        try {
+          const res = await fetch("/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: t }),
+          });
+          const data = await res.json();
+          if (!data.ok) throw new Error(data.error || "失敗");
+          add("assistant", data.text || "(沒有文字)");
+          speak(data.text || "");
+          st.textContent = "完成";
+        } catch (e) {
+          st.textContent = "錯誤：" + (e.message || e);
+        }
+        document.getElementById("send").disabled = false;
+      }
+
+      document.getElementById("send").onclick = () => ask(qEl.value);
+      qEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") ask(qEl.value);
+      });
+
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const micBtn = document.getElementById("mic");
+      if (!SR) {
+        micBtn.disabled = true;
+        micBtn.title = "此瀏覽器不支援語音辨識，請用 Chrome";
+      } else {
+        let rec = null;
+        micBtn.onclick = () => {
+          if (rec) {
+            try { rec.stop(); } catch (_) {}
+            rec = null;
+            micBtn.textContent = "語音";
+            return;
+          }
+          rec = new SR();
+          rec.lang = "zh-TW";
+          rec.interimResults = false;
+          rec.onresult = (ev) => {
+            const t = ev.results[0][0].transcript;
+            ask(t);
+          };
+          rec.onend = () => {
+            rec = null;
+            micBtn.textContent = "語音";
+          };
+          rec.start();
+          micBtn.textContent = "停止";
+          st.textContent = "請說話…";
+        };
+      }
+    </script>
+  </body>
+</html>

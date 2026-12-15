@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>小一 · 選要跑的電腦</title>
+    <style>
+      body {
+        font-family: "Segoe UI", "Microsoft JhengHei", sans-serif;
+        max-width: 640px;
+        margin: 40px auto;
+        padding: 0 16px 48px;
+        background: #0f1115;
+        color: #e8eaed;
+        line-height: 1.55;
+      }
+      h1 { font-size: 1.4rem; }
+      .muted { color: #9aa0a6; }
+      a.card {
+        display: block;
+        margin: 12px 0;
+        padding: 16px 18px;
+        border-radius: 12px;
+        background: #1a1d24;
+        border: 1px solid #2d3139;
+        color: inherit;
+        text-decoration: none;
+      }
+      a.card:hover { border-color: #1a73e8; }
+      strong { color: #8ab4f8; }
+      code { font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <h1>選要運作的電腦，再下載或外出</h1>
+    <p class="muted">
+      完整 DeepSeek-R1 走<strong>雲端 API</strong>，不需高階顯卡。請不要把開發用筆電當成運算主機。
+    </p>
+
+    <a class="card" href="start-ollama-phone.bat">
+      <strong>這台電腦給手機用（已下載的 1.5B）</strong>
+      <p class="muted">
+        下載模型後，雙擊 <code>start-ollama-phone.bat</code>。手機與電腦同一
+        Wi-Fi，在小一設定貼上顯示的 <code>http://192.168.…:11434</code>。
+        模型仍在這台電腦，不會裝進 APK。
+      </p>
+    </a>
+
+    <a class="card" href="xiao-yi-deepseek-win.zip" download>
+      <strong>家裡另一台 Windows</strong>
+      <p class="muted">
+        下載 zip → 解壓到那台電腦 → 把 API Key 貼進 <code>key.txt</code> → 雙擊
+        <code>start.bat</code>。瀏覽器會開本機頁，音箱接那台即可。
+      </p>
+    </a>
+
+    <a class="card" href="../download.html">
+      <strong>出門音箱／手機熱點</strong>
+      <p class="muted">
+        不必下載這個 zip、也不必開家裡電腦。安裝小一 APK，後端指令碼屬性設
+        <code>LLM_BACKEND=deepseek</code> 與 <code>DEEPSEEK_API_KEY</code>。
+        打字會走 R1；錄音／圖片仍需 Gemini 金鑰。
+      </p>
+    </a>
+
+    <p class="muted">
+      金鑰：<a href="https://platform.deepseek.com" style="color:#8ab4f8">platform.deepseek.com</a>
+      （有用量計費）。zip 裡沒有金鑰。
+    </p>
+  </body>
+</html>

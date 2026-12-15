@@ -29,4 +29,7 @@ window.APP_CONFIG = {
   requireLogin: true,
   /** true 才會記住登入、重新整理自動進去；預設請保持 false */
   autoRestoreLogin: false,
+  /** 家裡電腦 Ollama（例 http://192.168.1.23:11434）；也可在 App 設定填，不必寫死 */
+  ollamaUrl: "",
+  ollamaModel: "deepseek-r1:1.5b",
 };

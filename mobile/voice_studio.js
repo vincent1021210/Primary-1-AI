@@ -331,13 +331,17 @@
     const webllm = window.WebLLMTagger?.getState?.();
 
     if (gemini?.ready) {
-      els.aiStatus.textContent = gemini.viaBackend
-        ? "已連線後端（需登入）"
-        : "小一 AI 已連線";
+      els.aiStatus.textContent = gemini.ollamaUrl
+        ? `家裡電腦 ${gemini.ollamaModel || "Ollama"}（失敗改雲端 DeepSeek，再不行才 Gemini）`
+        : gemini.viaBackend
+          ? "打字 DeepSeek，Gemini 備用（需登入）"
+          : "小一 AI 已連線";
       if (els.modelChip) {
         const mid = String(gemini.modelId || "gemini-3.1-flash-lite");
-        els.modelChip.textContent = "小一 AI";
-        els.modelChip.title = mid;
+        els.modelChip.textContent = gemini.ollamaUrl
+          ? "家裡電腦"
+          : "DeepSeek";
+        els.modelChip.title = gemini.ollamaUrl || "DeepSeek 主、Gemini 備";
       }
       if (els.btnLoadAi) {
         els.btnLoadAi.textContent = "載入 WebLLM 備援（可選）";

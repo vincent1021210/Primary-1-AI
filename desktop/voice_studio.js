@@ -275,14 +275,16 @@
     const webllm = window.WebLLMTagger?.getState?.();
 
     if (gemini?.ready) {
-      els.aiStatus.textContent = gemini.viaBackend
-        ? `已連線後端（需登入｜${gemini.modelId}）`
-        : `Gemini 已設定（${gemini.modelId}）`;
+      els.aiStatus.textContent = gemini.ollamaUrl
+        ? `家裡電腦 ${gemini.ollamaModel || "Ollama"}（失敗改雲端 DeepSeek，再不行才 Gemini）`
+        : gemini.viaBackend
+          ? "打字 DeepSeek，Gemini 備用（需登入）"
+          : `Gemini 已設定（${gemini.modelId}）`;
       if (els.modelChip) {
-        els.modelChip.textContent = /flash/i.test(gemini.modelId || "")
-          ? "Flash"
-          : "Gemini";
-        els.modelChip.title = gemini.modelId || "Gemini";
+        els.modelChip.textContent = gemini.ollamaUrl
+          ? "家裡電腦"
+          : "DeepSeek";
+        els.modelChip.title = gemini.ollamaUrl || "DeepSeek 主、Gemini 備";
       }
       if (els.btnLoadAi) {
         els.btnLoadAi.textContent = "載入 WebLLM 備援（可選）";

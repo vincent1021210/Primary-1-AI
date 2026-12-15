@@ -129,6 +129,8 @@
   let status = "idle"; // idle | ready | error | missing
   let lastError = "";
   const listeners = new Set();
+  const OLLAMA_URL_KEY = "xiaoYiOllamaUrl";
+  const OLLAMA_MODEL_KEY = "xiaoYiOllamaModel";
 
   function cfg() {
     return global.APP_CONFIG || {};
@@ -167,6 +169,160 @@
     return Boolean(apiKey());
   }
 
+  function ollamaModel() {
+    try {
+      const saved = String(localStorage.getItem(OLLAMA_MODEL_KEY) || "").trim();
+      if (saved) return saved;
+    } catch (_) {}
+    return String(cfg().ollamaModel || "deepseek-r1:1.5b").trim() || "deepseek-r1:1.5b";
+  }
+
+  function normalizeOllamaUrl(raw) {
+    let u = String(raw || "").trim();
+    if (!u) return "";
+    if (!/^https?:\/\//i.test(u)) u = `http://${u}`;
+    u = u.replace(/\/+$/, "");
+    try {
+      const parsed = new URL(u);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+      return `${parsed.protocol}//${parsed.host}`;
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function ollamaBase() {
+    let raw = "";
+    try {
+      raw = localStorage.getItem(OLLAMA_URL_KEY) || "";
+    } catch (_) {}
+    if (!String(raw || "").trim()) raw = cfg().ollamaUrl || "";
+    return normalizeOllamaUrl(raw);
+  }
+
+  function setOllamaUrl(raw) {
+    const u = normalizeOllamaUrl(raw);
+    try {
+      if (u) localStorage.setItem(OLLAMA_URL_KEY, u);
+      else localStorage.removeItem(OLLAMA_URL_KEY);
+    } catch (_) {}
+    emit();
+    return u;
+  }
+
+  function stripOllamaThink(text) {
+    return String(text || "")
+      .replace(/<think>[\s\S]*?<\/think>/gi, " ")
+      .replace(/<think>[\s\S]*$/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  async function callOllamaAssist(userText, systemInstruction) {
+    const base = ollamaBase();
+    if (!base) throw new Error("尚未設定家裡電腦網址");
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 45000);
+    try {
+      const res = await fetch(`${base}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          model: ollamaModel(),
+          stream: false,
+          think: false,
+          messages: [
+            { role: "system", content: systemInstruction },
+            { role: "user", content: userText },
+          ],
+          options: { temperature: 0.3, num_predict: 256 },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || `Ollama HTTP ${res.status}`);
+      }
+      const msg = data?.message?.content || data?.response || "";
+      const text = stripOllamaThink(msg);
+      if (!text) throw new Error("家裡電腦沒有回文字");
+      return text;
+    } catch (err) {
+      if (err?.name === "AbortError") {
+        throw new Error("家裡電腦逾時（請確認同一 Wi-Fi 且 Ollama 有開）");
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function testOllama() {
+    const base = ollamaBase();
+    if (!base) throw new Error("請先填家裡電腦網址，例如 http://192.168.1.23:11434");
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    try {
+      const res = await fetch(`${base}/api/tags`, { signal: ctrl.signal });
+      if (!res.ok) throw new Error(`Ollama HTTP ${res.status}`);
+      const data = await res.json().catch(() => ({}));
+      const names = (data.models || []).map((m) => m.name).filter(Boolean);
+      const want = ollamaModel();
+      const ok = names.some((n) => n === want || String(n).startsWith(`${want}:`) || String(n).startsWith(want));
+      return {
+        ok: names.length > 0,
+        hasModel: ok || names.some((n) => /deepseek-r1/i.test(n)),
+        models: names,
+        base,
+      };
+    } catch (err) {
+      if (err?.name === "AbortError") {
+        throw new Error("連不到家裡電腦。請同一 Wi-Fi，並在電腦執行 start-ollama-phone.bat");
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function bindOllamaSettings() {
+    const input = global.document?.getElementById?.("ollamaUrl");
+    const btn = global.document?.getElementById?.("btnTestOllama");
+    const hint = global.document?.getElementById?.("ollamaHint");
+    if (!input && !btn) return;
+    if (input && !input.dataset.ollamaBound) {
+      input.dataset.ollamaBound = "1";
+      input.value = ollamaBase();
+      const save = () => {
+        const u = setOllamaUrl(input.value);
+        input.value = u;
+        if (hint) hint.textContent = u ? `已記住 ${u}` : "空白＝只用 Gemini";
+      };
+      input.addEventListener("change", save);
+      input.addEventListener("blur", save);
+    }
+    if (btn && !btn.dataset.ollamaBound) {
+      btn.dataset.ollamaBound = "1";
+      btn.addEventListener("click", async () => {
+        if (input) setOllamaUrl(input.value);
+        btn.disabled = true;
+        if (hint) hint.textContent = "測試中…";
+        try {
+          const r = await testOllama();
+          if (hint) {
+            hint.textContent = r.hasModel
+              ? `已連上 ${r.base}（${(r.models || []).join("、") || ollamaModel()}）`
+              : `已連上 ${r.base}，但沒看到 ${ollamaModel()}，請先 ollama pull`;
+          }
+        } catch (err) {
+          if (hint) hint.textContent = err?.message || String(err);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
+  }
+
   function emit() {
     const snap = getState();
     listeners.forEach((fn) => {
@@ -177,18 +333,27 @@
   }
 
   function getState() {
-    const ready = canCallGemini() && status !== "error" && status !== "missing";
+    const ollama = Boolean(ollamaBase());
+    const geminiOk = canCallGemini();
+    const ready =
+      (geminiOk || ollama) && status !== "error" && status !== "missing";
     return {
-      status: !canCallGemini()
+      status: !geminiOk && !ollama
         ? "missing"
         : status === "idle"
           ? "ready"
           : status,
       ready,
       lastError,
-      modelId: modelId(),
-      provider: useBackend() ? "gemini-backend" : "gemini",
+      modelId: ollama ? ollamaModel() : modelId(),
+      provider: ollama
+        ? "ollama"
+        : useBackend()
+          ? "gemini-backend"
+          : "gemini",
       viaBackend: useBackend(),
+      ollamaUrl: ollamaBase(),
+      ollamaModel: ollamaModel(),
     };
   }
 
@@ -486,7 +651,8 @@ ${original}`;
     if (!original && !image?.data && !audio?.data) {
       return { actions: [], speak: "", raw: "" };
     }
-    if (!canCallGemini()) {
+    const wantOllama = Boolean(ollamaBase()) && !image?.data && !audio?.data && original;
+    if (!canCallGemini() && !wantOllama) {
       status = "missing";
       lastError = "AI 後端未就緒，請先登入";
       emit();
@@ -505,6 +671,23 @@ ${original}`;
     }
     if (!promptText && image?.data) {
       promptText = "請仔細看這張圖片，用口語繁體中文告訴我重點內容。";
+    }
+
+    if (wantOllama) {
+      try {
+        const answer = await callOllamaAssist(promptText, systemInstruction);
+        status = "ready";
+        lastError = "";
+        emit();
+        return parseAssistResponse(answer);
+      } catch (err) {
+        if (!canCallGemini()) {
+          status = "error";
+          lastError = err?.message || String(err);
+          emit();
+          throw err;
+        }
+      }
     }
 
     try {
@@ -534,8 +717,14 @@ ${original}`;
     return () => listeners.delete(fn);
   }
 
-  if (canCallGemini()) status = "ready";
+  if (canCallGemini() || ollamaBase()) status = "ready";
   else status = "missing";
+
+  if (global.document?.readyState === "loading") {
+    global.document.addEventListener("DOMContentLoaded", bindOllamaSettings);
+  } else {
+    bindOllamaSettings();
+  }
 
   global.GeminiTagger = {
     tag,
@@ -544,8 +733,12 @@ ${original}`;
     parseAssistResponse,
     getState,
     onChange,
-    apiKeyPresent: () => canCallGemini(),
+    apiKeyPresent: () => canCallGemini() || Boolean(ollamaBase()),
     useBackend,
+    ollamaBase,
+    setOllamaUrl,
+    testOllama,
+    bindOllamaSettings,
     ASSIST_SYSTEM_PROMPT,
   };
 })(typeof window !== "undefined" ? window : globalThis);

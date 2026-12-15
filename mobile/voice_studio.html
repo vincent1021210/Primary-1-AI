@@ -494,8 +494,26 @@
             <div class="ai-backend-note" aria-label="AI 說明">
               <strong>小一大腦</strong>
               <small
-                >錄音與指令會送到伺服器，由 Gemini 3.1 Flash-Lite
-                理解並回覆。無需在 App 輸入或下載任何 API 金鑰。</small
+                >打字先走 DeepSeek（有填家裡電腦就用本機 1.5B，否則雲端
+                R1）。連不上才用 Gemini 備用。錄音／圖片只能用
+                Gemini。要連家裡電腦：同一 Wi-Fi，執行
+                start-ollama-phone.bat，網址貼下面。</small
+              >
+            </div>
+            <div class="field" style="margin: 0 0 14px">
+              <label for="ollamaUrl">家裡電腦 Ollama</label>
+              <input
+                id="ollamaUrl"
+                type="url"
+                inputmode="url"
+                autocomplete="off"
+                placeholder="http://192.168.1.23:11434"
+              />
+              <button type="button" id="btnTestOllama" class="tool-btn" style="margin-top: 8px">
+                測試連線
+              </button>
+              <small id="ollamaHint" class="hint"
+                >空白＝打字走雲端 DeepSeek，Gemini 當備用。模型不裝進手機。</small
               >
             </div>
             <div class="row">
@@ -594,10 +612,10 @@
     <script src="../desktop/contact_book.js?v=2"></script>
     <script src="../desktop/clip_pulse.js?v=1"></script>
     <script src="../desktop/study_plan.js?v=1"></script>
-    <script src="../desktop/gemini_tagger.js?v=102"></script>
+    <script src="../desktop/gemini_tagger.js?v=103"></script>
     <script type="module" src="../desktop/webllm_tagger.js?v=42"></script>
     <script src="watch_ble.js?v=1"></script>
-    <script src="voice_studio.js?v=140"></script>
+    <script src="voice_studio.js?v=141"></script>
     <script>
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", () => {

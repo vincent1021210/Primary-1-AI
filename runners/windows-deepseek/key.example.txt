@@ -1,0 +1,4 @@
+# 請把這一行改成你的 DeepSeek API Key（整段只留金鑰，不要加引號）
+# 取得：https://platform.deepseek.com
+# 存成同資料夾的 key.txt 後再雙擊 start.bat
+sk-請在這裡貼上金鑰

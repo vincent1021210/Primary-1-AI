@@ -27,4 +27,6 @@ window.APP_CONFIG = Object.assign(window.APP_CONFIG || {}, {
   navUrl: "",
   requireLogin: true,
   autoRestoreLogin: false,
+  ollamaUrl: "",
+  ollamaModel: "deepseek-r1:1.5b",
 });
