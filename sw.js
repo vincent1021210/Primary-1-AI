@@ -1,5 +1,5 @@
 /* 小一 PWA Service Worker — 基本離線殼層快取 */
-const CACHE = "xiao-yi-v37-mimo-audio";
+const CACHE = "xiao-yi-v38-voice-pin";
 const PRECACHE = [
   "./",
   "./index.html",

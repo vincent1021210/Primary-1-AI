@@ -1557,6 +1557,9 @@
           synth.cancel();
         } catch (_) {}
         try {
+          synth.resume();
+        } catch (_) {}
+        try {
           const utter = new SpeechSynthesisUtterance(content);
           utter.lang = els.lang.value || "zh-TW";
           utter.rate = Math.min(2, Math.max(0.5, Number(els.rate.value) || 1));
@@ -1571,7 +1574,15 @@
           };
           utter.onend = finish;
           utter.onerror = finish;
-          synth.speak(utter);
+          // cancel 後立刻 speak，Chrome 會丟掉指定聲音，改走系統預設
+          setTimeout(() => {
+            if (myGen !== speakGen || settled) return;
+            try {
+              synth.speak(utter);
+            } catch (_) {
+              finish();
+            }
+          }, 50);
         } catch (_) {
           finish();
         }
@@ -3483,6 +3494,23 @@
   }
 
   const VOICE_PREF_KEY = "voice_studio_preferred_voice_uri";
+  const VOICE_USER_PICK_KEY = "voice_studio_voice_user_picked";
+
+  function isTaiwanMandarinVoice(voice) {
+    const lang = String(voice?.lang || "")
+      .toLowerCase()
+      .replace("_", "-");
+    if (lang === "zh-tw") return true;
+    const name = voice?.name || "";
+    return /國語/.test(name) && /台灣|臺灣|Taiwan/i.test(name);
+  }
+
+  function userLockedTaiwanVoice(voices) {
+    if (localStorage.getItem(VOICE_USER_PICK_KEY) !== "1") return null;
+    const saved = localStorage.getItem(VOICE_PREF_KEY) || "";
+    const voice = voices.find((v) => v.voiceURI === saved);
+    return voice && isTaiwanMandarinVoice(voice) ? voice : null;
+  }
 
   /** 優先：Google 國語（台灣）zh-TW */
   function isGoogleTaiwanMandarin(voice) {
@@ -3546,7 +3574,15 @@
       });
 
     const preferred = findDefaultTaiwanVoice(voices);
-    if (current && [...els.voice.options].some((o) => o.value === current)) {
+    const wantTaiwan = (els.lang.value || "zh-TW") === "zh-TW";
+    const locked = userLockedTaiwanVoice(voices);
+    if (wantTaiwan && locked) {
+      els.voice.value = locked.voiceURI;
+    } else if (wantTaiwan && preferred) {
+      els.voice.value = preferred.voiceURI;
+      localStorage.setItem(VOICE_PREF_KEY, preferred.voiceURI);
+      localStorage.removeItem(VOICE_USER_PICK_KEY);
+    } else if (current && [...els.voice.options].some((o) => o.value === current)) {
       els.voice.value = current;
     } else if (preferred) {
       els.voice.value = preferred.voiceURI;
@@ -3557,12 +3593,19 @@
   function pickVoice(lang) {
     const voices = synth?.getVoices?.() || [];
     if (!voices.length) return null;
+    const wantTaiwan = !lang || lang === "zh-TW";
+    if (wantTaiwan) {
+      const locked = userLockedTaiwanVoice(voices);
+      if (locked) return locked;
+      const preferred = findDefaultTaiwanVoice(voices);
+      if (preferred) return preferred;
+    }
     if (els.voice.value) {
       const exact = voices.find((v) => v.voiceURI === els.voice.value);
       if (exact) return exact;
     }
     const preferred = findDefaultTaiwanVoice(voices);
-    if (preferred && (lang === "zh-TW" || !lang)) return preferred;
+    if (preferred && wantTaiwan) return preferred;
     const scored = voices
       .map((v) => ({ v, score: scoreVoiceForLang(v, lang) }))
       .sort((a, b) => b.score - a.score);
@@ -4031,10 +4074,21 @@
   });
 
   els.voice.addEventListener("change", () => {
-    if (els.voice.value) {
-      localStorage.setItem(VOICE_PREF_KEY, els.voice.value);
-    } else {
+    if (!els.voice.value) {
       localStorage.removeItem(VOICE_PREF_KEY);
+      localStorage.removeItem(VOICE_USER_PICK_KEY);
+      return;
+    }
+    localStorage.setItem(VOICE_PREF_KEY, els.voice.value);
+    const chosen = (synth?.getVoices?.() || []).find(
+      (v) => v.voiceURI === els.voice.value
+    );
+    if (chosen && isGoogleTaiwanMandarin(chosen)) {
+      localStorage.removeItem(VOICE_USER_PICK_KEY);
+    } else if (chosen && isTaiwanMandarinVoice(chosen)) {
+      localStorage.setItem(VOICE_USER_PICK_KEY, "1");
+    } else {
+      localStorage.removeItem(VOICE_USER_PICK_KEY);
     }
   });
 
@@ -4698,6 +4752,11 @@
   bindHomeQuickActions();
   applyVoiceAssistantUi();
   setWakeUi("idle");
+  if (synth) {
+    synth.addEventListener("voiceschanged", () => {
+      loadVoices();
+    });
+  }
   loadVoices();
   syncAuthUiMode();
   pendingNativeCmd = readNativeWakeFromUrl();
